@@ -1,24 +1,74 @@
-# ENSA data assistant (AI agent)
+# ENSA data assistant
 
-The AI assistant of the [ENSA Chad harmonisation](https://github.com/Abson-dev/ensa-chad-harmonization). That repository builds the harmonised files; this one answers questions about them. It holds code and documentation, with no household data and no estimates; its screenshots show only household counts per round.
+[![Tests](https://github.com/Abson-dev/ensa-chad-data-assistant/actions/workflows/tests.yml/badge.svg)](https://github.com/Abson-dev/ensa-chad-data-assistant/actions/workflows/tests.yml)
 
-Ask, in plain English or French, how the ENSA Chad rounds were merged and what they show:
+Ask, in plain English or French, how the ENSA Chad food security surveys were merged and what they show. Every answer comes with its table, a chart when it helps, a CSV download and the tool calls behind it.
 
 > *How was the sex of the household head merged across the rounds? Is any value wrong?*
 >
-> *Which regions had the highest poor or borderline food consumption in October 2025?*
+> *How has poor or borderline food consumption changed, comparing October with October?*
 >
 > *Pourquoi l'accord du LCS avec les analystes est-il faible en février 2019 ?*
 
-Every answer comes with its table, a chart when it helps, a CSV download and the tool calls behind it. The design follows [eurostat-assistant](https://github.com/Abson-dev/eurostat-assistant): the model only chooses data and chart settings, the server checks them, and nothing the model writes runs as code.
+It is the AI companion of the [ENSA Chad harmonisation](https://github.com/Abson-dev/ensa-chad-harmonization), which turns 14 survey rounds (October 2018 to October 2025) into comparable files. This repository holds code and documentation only. The survey data belong to their owners (SISAAP / WFP) and are not here.
 
-![The assistant's home page](docs/screenshots/12-agent-home.png)
+![An answer with a chart split by season, on synthetic data](docs/screenshots/trend-chart.png)
 
-![Tracing how a variable was merged, from a test with scripted model replies](docs/screenshots/13-agent-trace.png)
+*Synthetic data and a scripted reply, as in every screenshot here.*
 
-*From a browser test with scripted model replies: the table is real, the sentences are not the model's.*
+> **Status: tested offline, not yet with the live model.** The tools, the web app, the build and the security rules are tested. The quality of the model's own answers is not, because no API key has been available. Run [the evals](#test-it) before relying on it.
 
-**Status: tested offline, not yet with the live model.** There was no API key when this was built, so the tools, publishing, web app and security checks are tested, but the quality of the model's answers is not. Run the evals below before relying on it.
+## Try it in two minutes
+
+No survey data and no API key are needed to see the tools work on an invented survey. You need Python 3.11 or [conda](https://conda-forge.org/download/).
+
+```bash
+git clone https://github.com/Abson-dev/ensa-chad-data-assistant
+cd ensa-chad-data-assistant
+python -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+python demo/make_demo_data.py                        # invented tables in demo_data/ (about a minute)
+export ENSA_AGENT_DATA=demo_data                     # Windows PowerShell: $env:ENSA_AGENT_DATA="demo_data"
+
+python ensa_cli.py list
+python ensa_cli.py trace_variable target=HHHSex
+python ensa_cli.py get_merge_status
+python ensa_cli.py rank_regions indicator=fcs_poor_borderline round_id=2025-10
+```
+
+To chat with it, add an [Anthropic API key](https://console.anthropic.com) as `ANTHROPIC_API_KEY` and run:
+
+```bash
+ENSA_AGENT_ALLOW_UNLOCKED=true python web/app.py     # then open http://127.0.0.1:8010
+```
+
+Everything from the invented survey is labelled synthetic, in the tools and in the web app.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A["Harmonised household files,<br/>Stata reports, crosswalk"] -->|"build_agent_data.py<br/>runs locally"| B["data/<br/>aggregates and metadata"]
+  B --> C["15 read-only tools"]
+  C <--> D["Claude"]
+  C -->|"publish_result:<br/>checked by the server"| E["Chart, table, CSV,<br/>sources"]
+  D --> E
+```
+
+The model chooses which tools to call and which columns and chart type to show. It never sees a household record, writes no code that runs, and cannot change any file.
+
+| Rule | How it is enforced |
+|---|---|
+| **No household data reaches the model** | Only `build_agent_data.py` reads household files. The tools can read only `data/`. Tests scan every generated file for household columns and sampled household identifiers. |
+| **Small cells stay hidden** | Regional cells under 30 households are suppressed in the build. |
+| **Numbers come from tools** | The instructions forbid estimating, and each answer lists its tool calls. |
+| **Charts cannot mislead on season** | The server refuses a line joining February to October, a chart with duplicate rows, and non-numeric axes. |
+| **Text from the model cannot run** | The browser inserts it as text; a strict Content-Security-Policy forbids outside scripts, and nothing is loaded from outside the app. |
+| **Each question is bounded** | 12 tool rounds, 180 seconds and 500 rows, in [`limits.json`](limits.json). |
+| **Access is controlled** | The app listens on this computer only by default and refuses to start on a reachable host without a password. |
+
+**Regional aggregates are sent to the Anthropic API when a question needs them. Agree this use with the data owners before sharing the assistant.** Chat history stays in the user's browser, and can quote regional values.
 
 ## Three ways to use it
 
@@ -26,77 +76,72 @@ Every answer comes with its table, a chart when it helps, a CSV download and the
 |---|---|---|
 | **Web app**: `run_web.bat` (Windows) or `python web/app.py` | `ANTHROPIC_API_KEY` | Chat, charts, tables, CSV |
 | **Command line**: `python ask.py "..."` | `ANTHROPIC_API_KEY` | One question, or interactive |
-| **Skill**: [`skill/SKILL.md`](skill/SKILL.md) with `ensa_cli.py` | Any assistant that loads skills, such as Claude Code; no key of its own | The same tools from your current assistant |
+| **Skill**: [`skill/SKILL.md`](skill/SKILL.md) with `ensa_cli.py` | An assistant that loads skills, such as Claude Code | The same tools from the assistant you already use |
 
-`python ensa_cli.py list` shows every tool. Any person can run them too: `python ensa_cli.py trace_variable target=HHHSex`.
-
-## Data boundary: no household data leaves the machine
-
-```
-output/ensa_*.csv, Stata reports,  ──►  build_agent_data.py  ──►  data/          ──►  tools  ──►  Claude API
-crosswalk workbook, config/             (runs locally)            aggregates, metadata      (read-only)
-                                                                  cells < 30 HH suppressed
-```
-
-- `build_agent_data.py` is the **only** step that reads household files. `data/` holds indicators by round × {national, region, sex of head}, QC tables, crosswalk rules, recode tables, the variable inventory and the counts of the Stata check.
-- The inventory and `scan_round.py` keep variable names and question labels only. Code lists and value ranges stay out, because they can name villages or enumerators.
-- No tool can return a household record, and the tests check that no file in `data/` has household-level columns.
-- `data/` is **not versioned**. Regional aggregates are sent to the API when a question needs them: **agree this use with the data owners (SISAAP / WFP) before sharing the assistant.**
-
-## Setup
-
-1. The agent has **its own conda environment**, `ensa-agent`, separate from the pipeline's `ensa-chad`:
-   ```bash
-   conda env create -f environment.yml      # or: conda env update -f environment.yml --prune
-   conda activate ensa-agent
-   ```
-2. An Anthropic API key, from <https://console.anthropic.com>:
-   ```powershell
-   setx ANTHROPIC_API_KEY "sk-ant-..."     # Windows, then open a new terminal
-   ```
-3. Clone the [harmonisation repository](https://github.com/Abson-dev/ensa-chad-harmonization) next to this folder as `harmonization/`, or set `ENSA_HARMONIZATION` to its path. Run its pipeline and its Stata check, which need the original files and the data owners' agreement.
-4. Build the tables (about 1.5 minutes):
-   ```bash
-   python build_agent_data.py
-   python build_agent_data.py --metadata-only   # only the merge tables, after a new Stata run
-   ```
-
-Settings (environment variables): `ENSA_AGENT_MODEL` (default `claude-opus-5-5`), `ENSA_AGENT_EFFORT` (`low` … `max`, default `high`), `ENSA_AGENT_DATA` (folder of the tables). The limits per question are in [`limits.json`](limits.json): 12 tool rounds, 180 seconds, 500 rows shown.
-
-### The web app
-
-`run_web.bat` opens <http://127.0.0.1:8010> with no password, reachable from this computer only. Anywhere else:
-
-```bash
-APP_PASSWORD=... HOST=0.0.0.0 python web/app.py
-```
-
-It refuses to start on a reachable host without `APP_PASSWORD`. A session lasts 12 hours, unlock attempts are limited, one question runs at a time, and pages load nothing from outside the app. Chat history stays in the browser. Answers can quote regional values, so use a shared computer with care.
+Anyone can also run the tools directly with `python ensa_cli.py`, with no API key.
 
 ## What it can answer
 
 | About | Tool | Gives |
 |---|---|---|
-| **The merge** | `trace_variable` | For a variable and each round: source, method, label and the Stata check |
+| **The merge** | `trace_variable` | For a variable and each round: source, method, question label, Stata check |
 | | `get_recode_table` | The code list or scoring setting behind a recode |
-| | `get_merge_status` | The Stata check by domain or variable, households matched, and the run date |
-| | `get_crosswalk`, `search_variables` | The rules, and the inventory of the original files by name or label (accents ignored) |
-| | `get_quality_checks`, `search_data_issues` | Completeness, agreement with the analysts, the 20 documented issues |
-| **The analysis** | `list_indicators`, `get_indicator`, `compare_rounds` | The 58 indicators by round, nationally, by region or sex of the head |
-| | `rank_regions`, `relate_indicators` | Regions ranked against the national value; two indicators across regions, with correlations |
+| | `get_merge_status` | The Stata check by domain or variable, households matched, run date |
+| | `get_crosswalk`, `search_variables` | The rules, and the original variables by name or label, accents ignored |
+| | `get_quality_checks`, `search_data_issues` | Completeness, agreement with the analysts, documented issues |
+| **The analysis** | `list_rounds`, `list_indicators`, `get_indicator`, `compare_rounds` | 58 indicators by round: national, by region, by sex of the head |
+| | `rank_regions`, `relate_indicators` | Regions against the national value; two indicators across regions, with correlations |
 | **A new round** | `suggest_mapping` | A draft of the crosswalk, for a person to review |
-| **The reader** | `publish_result` | The table and chart under the answer, refused if the data cannot support them (for example a line joining February to October) |
+| **The reader** | `publish_result` | The checked table and chart under the answer |
 
-It has no confidence intervals or significance tests (use the Word report from `analysis/` in the harmonisation repository), no breakdown below region, and nothing outside these tables. Correlations describe regions, not households.
+![Tracing how a variable was merged, on synthetic data](docs/screenshots/merge-trace.png)
+
+**It cannot:** give confidence intervals or significance tests (use the Word report in the [harmonisation repository](https://github.com/Abson-dev/ensa-chad-harmonization)), go below the region, compute a new indicator, or see a household. Correlations describe regions, not households. It says so rather than guess.
+
+## Use it on the real data
+
+This needs the original files and the data owners' agreement.
+
+1. **Environment.** The agent has its own conda environment, `ensa-agent`, separate from the pipeline's `ensa-chad`:
+   ```bash
+   conda env create -f environment.yml
+   conda activate ensa-agent
+   ```
+2. **API key**, from <https://console.anthropic.com>. Keep it out of files:
+   ```powershell
+   setx ANTHROPIC_API_KEY "sk-ant-..."     # Windows, then open a new terminal
+   ```
+3. **Harmonised files.** Clone the [harmonisation repository](https://github.com/Abson-dev/ensa-chad-harmonization) next to this folder as `harmonization/`, or set `ENSA_HARMONIZATION` to its path. Run its pipeline, then its Stata check.
+4. **Tables** (about 1.5 minutes):
+   ```bash
+   python build_agent_data.py
+   python build_agent_data.py --metadata-only     # only the merge tables, after a new Stata run
+   ```
+5. **Start**: `run_web.bat`, or `python web/app.py` with `ENSA_AGENT_ALLOW_UNLOCKED=true`.
+
+On a server, always set a password, and put HTTPS in front of it: `APP_PASSWORD=... HOST=0.0.0.0 python web/app.py`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | none | Needed for the model |
+| `APP_PASSWORD` | none | Password of the web app |
+| `ENSA_AGENT_ALLOW_UNLOCKED` | `false` | No password, on this computer only |
+| `HOST`, `PORT` | `127.0.0.1`, `8010` | Where the web app listens |
+| `ENSA_AGENT_MODEL` | `claude-opus-5-5` | Model |
+| `ENSA_AGENT_EFFORT` | `high` | `low` to `max`; `medium` costs less and is often enough for look-ups |
+| `ENSA_AGENT_DATA` | `data/` | Folder of the tables |
+| `ENSA_HARMONIZATION` | `../harmonization` | The harmonisation repository |
+
+Each question takes a few tool calls, and the instructions and tool definitions are cached between questions. `ask.py` prints the tokens used; see the [current prices](https://www.anthropic.com/pricing).
 
 ## Mapping a new round
 
 ```bash
-conda activate ensa-chad && python scan_round.py "new_round.sav" 2026-02    # metadata only
+conda activate ensa-chad  && python scan_round.py "new_round.sav" 2026-02       # metadata only
 conda activate ensa-agent && python ensa_cli.py suggest_mapping new_round=2026-02 domain=fcs
 ```
 
-It suggests up to three candidates per target: the same name as in an earlier round first, then the overlap of question-label words. **It is a draft.** It changes nothing; a person checks the value labels, edits `config/crosswalk.csv` in the harmonisation repository, then reruns its pipeline and `stata/00_run_all.do`.
+It suggests up to three candidates per target: the same name as in an earlier round first, then the overlap of question-label words. **It is a draft.** It changes nothing; a person checks the value labels, edits `config/crosswalk.csv` in the harmonisation repository, and reruns its pipeline and Stata check.
 
 How far to trust it, from `python evals/backtest_mapping.py`, which hides each round and all later ones:
 
@@ -109,41 +154,50 @@ How far to trust it, from `python evals/backtest_mapping.py`, which hides each r
 | Oct 2025 | 89.9% | 94.2% | 69 |
 | **All** | **71.8%** | **78.3%** | **337** |
 
-These measure the candidate list only, without the model. It is weakest when a questionnaire changes, and a correct name does not prove that the meaning or the codes are unchanged: sex codes flip between rounds under similar names.
+These measure the candidate list only, without the model, on the real rule set. It is weakest when a questionnaire changes, and a correct name does not prove that the meaning or the codes are unchanged: sex codes flip between rounds.
 
-## Check it
+## Test it
 
 ```bash
-python -m pytest tests -q               # offline: tools, publishing, the agent loop, web app, security (no API calls)
-python evals/run_evals.py --dry-run     # the eval questions and their expected values
-python evals/run_evals.py               # asks the model each question and grades the answers
+pip install -r requirements-dev.txt
+ruff check .
+python -m pytest                       # invented survey: no data, no API key, about two minutes
+ENSA_TEST_REAL_DATA=1 python -m pytest # the same on the real tables, plus 4 checks (your computer only)
+python evals/run_evals.py --dry-run    # the eval questions and their expected values
+python evals/run_evals.py              # asks the model each question and grades the answers
 ```
 
-The offline tests replay scripted tool calls through the real tools ([`tests/scripted_model.py`](tests/scripted_model.py)), so they say nothing about the model's own choices. The evals do: they check for the right number (± 0.15) and the expected caveats. A full run calls the API once per question. Re-run it after any change to the instructions (`ensa_agent/system_prompt.md`) or the tools.
+| Layer | What it checks | Model? |
+|---|---|---|
+| `tests/test_build.py` | Estimates against hand computations, suppression, no household data in any table | No |
+| `tests/test_tools.py` | Every tool, including its error messages | No |
+| `tests/test_publish_and_loop.py` | Chart checks and the agent loop, through the real tools with [scripted replies](tests/scripted_model.py) | Scripted |
+| `tests/test_web.py` | Streaming, password, sessions, limits, startup rule | Scripted |
+| `tests/test_browser.py` | The client in real Chrome under the production security policy: every chart type, injected HTML, CSV, history, phone width | Scripted |
+| `evals/run_evals.py` | 18 questions: the right number (± 0.15), the expected caveats, the right tools | **Live** |
 
-## Files
+Only the evals say how good the model's answers are. A full run makes paid API calls, once per question plus its tool rounds. Run them after any change to [the instructions](ensa_agent/system_prompt.md) or the tools.
+
+## Repository
 
 ```
-ensa-chad-data-assistant/
 ├── build_agent_data.py    household files -> aggregates and merge tables (the only step that reads household data)
 ├── scan_round.py          metadata of a new round (runs in ensa-chad)
-├── ask.py                 command line: one question or interactive
-├── ensa_cli.py            the tools from a shell, no API key
+├── ask.py                 command line: questions to the model
+├── ensa_cli.py            command line: the tools, no API key
 ├── limits.json            limits per question and for the web app
 ├── run_web.bat            starts the web app on this computer
 ├── ensa_agent/
 │   ├── indicators.py      the 58 indicator definitions
 │   ├── tools.py           the read-only tools
-│   ├── results.py         checks what is published: columns, chart type, row limits
+│   ├── results.py         checks what is published
 │   ├── system_prompt.md   the instructions: methods, caveats, merge rules, answer style
-│   └── agent.py           EnsaAgent: tool loop, history, token counts
-├── skill/SKILL.md         the same tools as a skill for any assistant
-├── web/                   FastAPI app and browser client (Vega served locally)
-├── tests/                 offline tests and the scripted model
-├── evals/                 questions.csv, run_evals.py, backtest_mapping.py
-└── data/                  generated, not versioned
+│   └── agent.py           tool loop, history, token counts
+├── web/                   FastAPI server and browser client (Vega served locally)
+├── skill/                 the same tools as a skill for any assistant
+├── demo/                  the invented survey behind the demo and the tests
+├── tests/, evals/         offline tests; live evals and the mapping backtest
+└── data/, demo_data/      generated, not versioned
 ```
 
-## Cost
-
-Each question takes a few tool calls. The instructions and tool definitions are cached between questions. `ask.py` prints the tokens used; check the current prices at <https://www.anthropic.com/pricing>.
+See also [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md). The design follows [eurostat-assistant](https://github.com/Abson-dev/eurostat-assistant).

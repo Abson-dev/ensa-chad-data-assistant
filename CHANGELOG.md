@@ -1,0 +1,21 @@
+# Changelog
+
+## 0.2.0 (2026-11-04)
+
+Quality pass. Not yet run with the live model.
+
+- **Added:** an invented survey (`demo/`) that lets anyone try the tools and lets the tests run with no data or API key.
+- **Added:** the tests now run the real build on that survey and check estimates against hand computations, scan the tables for household identifiers, and drive the browser client in real Chrome.
+- **Added:** GitHub Actions, lint rules, pinned requirements, and contributing and security guides.
+- **Added:** evals check which tools the model called (`must_call`).
+- **Changed:** results and the web app label synthetic tables as such.
+- **Changed:** the build honours `ENSA_AGENT_DATA`, so it cannot overwrite the real tables by accident.
+- **Fixed:** a stalled API request now ends within the time allowed for a question, and the record of unlock attempts no longer grows without limit.
+
+## 0.1.0 (2026-11-04)
+
+First version in its own repository, moved from `agent/` in the harmonisation repository.
+
+- 15 read-only tools on the merge, the analysis and new rounds, and checked result publishing.
+- Web app, command line, and a skill for other assistants.
+- Backtest of the draft mapping on earlier rounds: 71.8% correct first, 78.3% in the top 3.

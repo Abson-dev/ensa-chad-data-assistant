@@ -219,8 +219,12 @@
     $("lock").hidden = true;
     $("app").hidden = false;
     const banner = $("banner");
-    const lack = !status.has_api_key ? "No ANTHROPIC_API_KEY is set: the assistant cannot answer yet." : !status.data ? "The agent's tables are not built: run python agent/build_agent_data.py." : "";
-    banner.textContent = lack; banner.hidden = !lack;
+    const notes = [];
+    if (status.data && status.data.synthetic) notes.push("SYNTHETIC DEMO DATA: every value is invented.");
+    if (!status.data) notes.push("The agent's tables are not built: run python build_agent_data.py.");
+    if (!status.has_api_key) notes.push("No ANTHROPIC_API_KEY is set: the assistant cannot answer yet.");
+    banner.textContent = notes.join(" "); banner.hidden = !notes.length;
+    if (status.data) $("kicker").textContent = `${status.data.rounds} rounds · ${Number(status.data.households).toLocaleString("en-US")} households · 2018–2025`;
     const box = $("examples");
     box.textContent = "";
     EXAMPLES.forEach(([title, q], i) => {

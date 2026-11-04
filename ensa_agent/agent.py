@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import os
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 import anthropic
 
@@ -31,7 +31,8 @@ class EnsaAgent:
     as conversation history so follow-ups ("and in Batha?") work."""
 
     def __init__(self, client: anthropic.Anthropic | None = None, max_iterations: int | None = None):
-        self.client = client or anthropic.Anthropic()
+        # A stalled request must not outlive the time allowed for a question.
+        self.client = client or anthropic.Anthropic(timeout=tools.LIMITS["seconds_per_question"])
         self.max_iterations = max_iterations or tools.LIMITS["max_tool_rounds"]
         self.history: list[dict] = []
 

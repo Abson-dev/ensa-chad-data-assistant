@@ -1,0 +1,20 @@
+[project]
+name = "ensa-chad-data-assistant"
+version = "0.2.0"
+description = "AI assistant for the harmonised ENSA Chad food security surveys: how the data were merged and what they show."
+readme = "README.md"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore:The anyio.abc.BlockingPortal alias:DeprecationWarning"]
+
+[tool.ruff]
+line-length = 160
+extend-exclude = ["web/static/vendor"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+# Scripts put the repository on sys.path before importing the package.
+per-file-ignores = { "ask.py" = ["E402"], "ensa_cli.py" = ["E402"], "build_agent_data.py" = ["E402"], "web/app.py" = ["E402"], "evals/*.py" = ["E402"] }

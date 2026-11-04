@@ -1,5 +1,6 @@
 # Generated from household files: aggregates, regional estimates, eval answers
-data/
+/data/
+/demo_data/
 evals/results/
 
 # Never in this repository
@@ -14,3 +15,5 @@ output/
 __pycache__/
 *.pyc
 .pytest_cache/
+.ruff_cache/
+.venv/

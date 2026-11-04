@@ -15,7 +15,7 @@ import json
 import os
 import shutil
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -28,7 +28,7 @@ sys.path.insert(0, str(HERE))
 from ensa_agent.indicators import INDICATORS, weighted_median  # noqa: E402
 
 OUT = ROOT / "output"
-DATA = HERE / "data"
+DATA = Path(os.environ.get("ENSA_AGENT_DATA", HERE / "data")).resolve()
 MIN_CELL = 30  # same rule as the Shiny app and the Word report
 DOMAINS = ["core", "fcs", "rcsi", "lcs", "hhs", "hdds", "exp", "demo"]
 
@@ -117,15 +117,14 @@ def merge_metadata() -> dict:
         # The by-round and merge sheets hold counts only; household identifiers are in the per-domain mismatch sheets.
         pd.read_excel(src, sheet_name="by_round").to_csv(DATA / "stata_by_round.csv", index=False)
         pd.read_excel(src, sheet_name="merge").to_csv(DATA / "stata_merge.csv", index=False)
-        info["stata_checked_at"] = datetime.fromtimestamp(src.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+        info["stata_checked_at"] = datetime.fromtimestamp(src.stat().st_mtime, UTC).isoformat(timespec="seconds")
     else:
         raise FileNotFoundError(f"{src} not found: run stata/00_run_all.do first.")
     return info
 
 
 def main() -> None:
-    DATA.mkdir(exist_ok=True)
-    (DATA / "qc").mkdir(exist_ok=True)
+    (DATA / "qc").mkdir(parents=True, exist_ok=True)
     (DATA / "new_rounds").mkdir(exist_ok=True)
     if "--metadata-only" in sys.argv:
         info = merge_metadata()
@@ -157,9 +156,9 @@ def main() -> None:
         print(f"warning: {wb.name} not found; data_issues.csv not written")
 
     src = json.loads((OUT / "manifest.json").read_text(encoding="utf-8"))
-    meta = {"built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    meta = {"built_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "min_cell": MIN_CELL,
-            "pipeline_run": src.get("run_utc"),
+            "pipeline_run": src.get("run_utc"), "synthetic": (ROOT / "SYNTHETIC").exists(),
             "households": int(len(d)), "rounds": int(rounds.shape[0]), "indicators": len(INDICATORS), **merge_info}
     (DATA / "build_info.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 

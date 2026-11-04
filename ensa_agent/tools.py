@@ -13,9 +13,9 @@ import os
 import re
 import tomllib
 import unicodedata
-from functools import lru_cache
+from collections.abc import Callable
+from functools import cache
 from pathlib import Path
-from typing import Callable
 
 import pandas as pd
 from anthropic import beta_tool
@@ -41,7 +41,7 @@ def begin_question(on_event: Callable[[dict], None] | None = None) -> None:
     ON_EVENT[:] = [on_event] if on_event else []
 
 
-@lru_cache(maxsize=None)
+@cache
 def _table(name: str) -> pd.DataFrame:
     path = DATA / name
     if not path.exists():
@@ -71,7 +71,14 @@ def _result(df: pd.DataFrame, call: dict, title: str, head: str = "") -> str:
     rid = f"R{len(RESULTS) + 1}"
     RESULTS[rid] = {"id": rid, "rows": df.reset_index(drop=True), "title": title, "tool": call["tool"],
                     "args": call["args"]}
-    return f"result_id: {rid}\n{head}{text}"
+    demo = "# SYNTHETIC DEMO DATA: every value is invented. Say so in your answer.\n" if _is_demo() else ""
+    return f"result_id: {rid}\n{demo}{head}{text}"
+
+
+@cache
+def _is_demo() -> bool:
+    path = DATA / "build_info.json"
+    return path.exists() and bool(json.loads(path.read_text(encoding="utf-8")).get("synthetic"))
 
 
 def _split(s: str) -> list[str]:
@@ -83,7 +90,7 @@ def _round_ids(rounds: str) -> list[str]:
     if not rounds.strip():
         return []
     r = _table("rounds.csv")
-    lookup = {**dict(zip(r["round"].str.lower(), r["round_id"])), **{x: x for x in r["round_id"]}}
+    lookup = {**dict(zip(r["round"].str.lower(), r["round_id"], strict=False)), **{x: x for x in r["round_id"]}}
     return [lookup.get(x.lower(), x) for x in _split(rounds)]
 
 
@@ -236,8 +243,11 @@ def relate_indicators(indicator_x: str, indicator_y: str, round_id: str) -> str:
         return "Give two different indicators."
     t = _table("indicators.csv")
     t = t[(t["breakdown"] == "region") & (t["round_id"] == rid[0])]
-    pick = lambda i: t[t["indicator"] == i][["group", "value"]].rename(columns={"value": i})  # noqa: E731
-    out = pick(indicator_x).merge(pick(indicator_y), on="group").dropna().rename(columns={"group": "region"})
+
+    def values_of(i: str) -> pd.DataFrame:
+        return t[t["indicator"] == i][["group", "value"]].rename(columns={"value": i})
+
+    out = values_of(indicator_x).merge(values_of(indicator_y), on="group").dropna().rename(columns={"group": "region"})
     if len(out) < 5:
         return f"Only {len(out)} regions have both indicators in {rid[0]}: too few to relate."
     pearson = out[indicator_x].corr(out[indicator_y])

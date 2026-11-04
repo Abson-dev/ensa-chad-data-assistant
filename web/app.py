@@ -17,8 +17,8 @@ import secrets
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -104,6 +104,8 @@ def create_app(password: str = "", agent_factory: Callable = default_agent_facto
     def unlock(body: Unlock, request: Request):
         ip = request.client.host if request.client else "?"
         now = time.time()
+        for known in [k for k, v in attempts.items() if not v or now - v[-1] >= 60]:
+            del attempts[known]
         recent = [t for t in attempts.get(ip, []) if now - t < 60]
         if len(recent) >= tools.LIMITS["unlock_attempts_per_minute"]:
             raise HTTPException(429, "Too many attempts: wait a minute.")

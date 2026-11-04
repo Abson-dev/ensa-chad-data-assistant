@@ -2,7 +2,7 @@
 name: ensa-chad-data
 description: Answer questions about the harmonised ENSA Chad food security surveys (14 rounds, Oct 2018 to Oct 2025) and how they were merged. Use for FCS, rCSI, LCS, HHS, HDDS, food share or household profile by round, region or sex of the head; for how a variable was merged, its source variable, recodes and Stata check; for data issues; and for drafting the crosswalk of a new round.
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # ENSA Chad data

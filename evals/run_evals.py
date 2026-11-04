@@ -3,7 +3,8 @@
 A question passes when
   - the answer contains the expected value (read from data/indicators.csv at run time, so the
     eval stays valid after a pipeline re-run), within +/- 0.15, if an indicator is given; and
-  - the answer contains at least one of the must_contain alternatives (|-separated), if given.
+  - the answer contains at least one of the must_contain alternatives (|-separated), if given; and
+  - the agent called at least one of the must_call tools (|-separated), if given.
 
     python evals/run_evals.py --dry-run     # show questions and expected values, no API calls
     python evals/run_evals.py               # calls the API once per question (costs money)
@@ -36,15 +37,16 @@ def expected(row, ind: pd.DataFrame) -> float | None:
     return float(m.value.iloc[0])
 
 
-def grade(text: str, value: float | None, must: str) -> tuple[bool, str]:
+def grade(text: str, value: float | None, must: str, must_call: str = "", called: tuple[str, ...] = ()) -> tuple[bool, str]:
     reasons = []
+    if must_call and not set(must_call.split("|")) & set(called):
+        reasons.append(f"called none of [{must_call}]")
     if value is not None:
         nums = [float(x.replace(",", ".")) for x in NUM.findall(text.replace(" ", "").replace(" ", ""))]
         if not any(abs(n - value) <= 0.15 for n in nums):
             reasons.append(f"expected {value:.1f} not found")
-    if isinstance(must, str) and must:
-        if not any(alt.lower() in text.lower() for alt in must.split("|")):
-            reasons.append(f"none of [{must}]")
+    if isinstance(must, str) and must and not any(alt.lower() in text.lower() for alt in must.split("|")):
+        reasons.append(f"none of [{must}]")
     return not reasons, "; ".join(reasons)
 
 
@@ -74,7 +76,7 @@ def main() -> int:
         agent = EnsaAgent()  # fresh conversation per question
         ans = agent.ask(r.question)
         exp = None if r.expected is None or pd.isna(r.expected) else r.expected
-        ok, why = grade(ans.text, exp, r.must_contain)
+        ok, why = grade(ans.text, exp, r.must_contain, r.must_call, tuple(c["tool"] for c in ans.tool_calls))
         results.append({"id": r.id, "pass": ok, "why": why, "tools": len(ans.tool_calls),
                         "input_tokens": ans.input_tokens, "output_tokens": ans.output_tokens,
                         "question": r.question, "answer": ans.text})
