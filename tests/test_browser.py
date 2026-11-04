@@ -83,7 +83,8 @@ def ask(p, question):
     turns = p.locator(".turn .a").count()
     p.fill("#question", question)
     p.press("#question", "Enter")
-    p.wait_for_function("n => document.querySelectorAll('.turn .a').length > n", arg=turns, timeout=15000)
+    # Not wait_for_function: it polls with eval, which the app's Content-Security-Policy rightly blocks.
+    p.locator(".turn .a").nth(turns).wait_for(timeout=15000)
     return p.locator(".turn").last
 
 
@@ -161,7 +162,7 @@ def test_lock_screen(browser):
     assert not p.locator("#app").is_visible()
     p.fill("#password", "wrong")
     p.click("#lock button")
-    p.wait_for_function("document.getElementById('lock-error').textContent.length > 0")
+    p.locator("#lock-error:not(:empty)").wait_for()
     p.fill("#password", "s3cret")
     p.click("#lock button")
     p.wait_for_selector("#app:not([hidden])")
