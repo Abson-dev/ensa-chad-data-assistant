@@ -42,9 +42,64 @@ def test_names_small_counts_years_and_dates_are_not_checked(answer):
     assert grounding.check(answer, [])["checked"] == 0
 
 
+# Each case: an answer, the tool output it is checked against, and the figures expected not found.
+NB, MINUS, EN_DASH = "\N{NO-BREAK SPACE}", "\N{MINUS SIGN}", "\N{EN DASH}"
+
+
+@pytest.mark.parametrize("answer, source, unverified", [
+    # A decimal followed by letters keeps its decimals, and scale suffixes apply with or without a space.
+    ("A rise of 45.9pp.", "change\n45.9", []),
+    ("A rise of 45.9pp.", "change\n45.0", ["45.9"]),
+    ("A budget of 2.5M XAF.", "budget\n2500000", []),
+    ("A budget of 2.5M XAF.", "budget\n2.0", ["2.5M"]),
+    ("Costs of 1.2bn and 1.2 bn.", "cost\n1200000000", []),
+    ("Costs of 1.2bn.", "cost\n1.0", ["1.2bn"]),
+    ("About 3k households.", "n\n3000", []),
+    # A group of thousands starts with 1 to 3 digits: a year is not joined to the next number.
+    ("In 2024 312 households.", "n\n312", []),
+    ("In 2024 312 households.", "n\n2024312", ["312"]),
+    ("12 345 678 people, 1" + NB + "234 cases.", "a,b\n12345678,1234", []),
+    # A source never splits a grouped number into its groups.
+    ("17 or 255 households.", "The surveys cover 17,255 households.", ["17", "255"]),
+    ("17,255 households.", "The surveys cover 17,255 households.", []),
+    # "12,000" is twelve thousand; its decimal reading counts only if a source writes it with three decimals.
+    ("12,000 households.", "n\n12000", []),
+    ("12,000 households.", "value\n12.0", ["12,000"]),
+    ("A ratio of 4,250.", "ratio\n4.250", []),
+    ("A ratio of 4,250.", "ratio\n4.25", ["4,250"]),
+    # Household counts that look like years, and whole percentages up to 12, are checked.
+    ("2,010 households.", "n\n999", ["2,010"]),
+    ("1 995 ménages.", "n\n999", ["1 995"]),
+    ("2 010 ménages.", "n\n2010", []),
+    ("2010 households.", "n\n999", ["2010"]),
+    ("12 % des ménages, 5 ménages, 7% of children.", "a\n41.5", ["12", "5", "7"]),
+    ("12 % des ménages.", "value\n12.0", []),
+    # A written minus must match a negative source value; a figure without a sign may match either.
+    ("A change of -3.2 points.", "change\n3.2", ["-3.2"]),
+    ("A change of " + MINUS + "3,2 points.", "change\n3.2", [MINUS + "3,2"]),
+    ("A change of -3.2 points.", "change\n-3.2", []),
+    ("A fall of 3.2 points.", "change\n-3.2", []),
+    ("Between 10-20 % and 2018-2025.", "a,b\n10,20", []),
+    # A year, a hyphen and two digits is one name, not a figure.
+    ("In 2023-24 and 2023" + EN_DASH + "24, round 2025-10.", "", []),
+])
+def test_how_figures_are_read(answer, source, unverified):
+    assert grounding.check(answer, [source])["unverified"] == unverified
+
+
+@pytest.mark.parametrize("answer, checked, skipped", [
+    ("3 régions sur 12, en 2023 et 2025.", 0, 4),
+    ("41.5 % in 2025, 3 regions.", 1, 2),
+    ("R10, q09, 1st, 2e, sum_cap7, 2025-10, 2026-11-11.", 0, 0),
+])
+def test_the_figures_not_checked_are_counted(answer, checked, skipped):
+    g = grounding.check(answer, SRC)
+    assert (g["checked"], g["skipped"]) == (checked, skipped) and g["ok"]
+
+
 def test_a_figure_found_only_in_the_question_is_not_a_source():
     g = grounding.check("Oui, 987,6 ménages, et 41,5 %.", SRC, unchecked=["Est-ce bien 987,6 ménages ?"])
-    assert g == {"checked": 2, "unverified": [], "from_question": ["987,6"], "ok": False}
+    assert g == {"checked": 2, "skipped": 0, "unverified": [], "from_question": ["987,6"], "ok": False}
     assert grounding.check("Oui, 987,6 ménages.", SRC)["unverified"] == ["987,6"]
 
 
@@ -60,7 +115,7 @@ def test_the_agent_reports_the_check_with_its_answer():
     agent = EnsaAgent(client=ScriptedClient([[("get_indicator", {"indicator": "fcs_poor_borderline", "rounds": "2025-10"})]],
                                             f"{written} % des ménages, contre 987,6 % ailleurs."))
     a = agent.ask("Consommation pauvre ou limite ?")
-    assert a.grounding == {"checked": 2, "unverified": ["987,6"], "from_question": [], "ok": False}
+    assert a.grounding == {"checked": 2, "skipped": 0, "unverified": ["987,6"], "from_question": [], "ok": False}
 
 
 def test_the_question_does_not_vouch_for_a_figure():
@@ -77,8 +132,16 @@ def test_a_follow_up_figure_from_an_earlier_turn_is_not_rechecked():
     assert first.grounding["unverified"] == ["987.6"] and second.grounding["from_question"] == ["987.6"]
 
 
-def test_documented_facts_of_the_instructions_count_as_sources():
-    assert EnsaAgent(client=ScriptedClient([], "The surveys cover 197,947 households.")).ask("Size?").grounding["ok"]
+def test_the_instructions_are_not_a_source():
+    # The system prompt states a few facts; a figure must still come back from a tool of this question to count.
+    g = EnsaAgent(client=ScriptedClient([], "The surveys cover 197,947 households, 14 rounds.")).ask("Size?").grounding
+    assert g["unverified"] == ["197,947", "14"] and not g["ok"]
+
+
+def test_a_fact_of_the_instructions_counts_when_a_tool_returns_it():
+    first = tools._table("rounds.csv").iloc[0]
+    agent = EnsaAgent(client=ScriptedClient([[("list_rounds", {})]], f"{first['households']:,} households in {first['round']}."))
+    assert agent.ask("Size?").grounding["ok"]
 
 
 def test_a_refusal_is_not_checked():
@@ -187,6 +250,14 @@ def test_the_command_line_shows_unverified_figures_and_caveats(capsys):
     assert "Not found in the tool results, check before use: 987.6" in out
     assert "From the question or an earlier turn, not checked: 63.7" in out
     assert "Caveats:" in out and "different seasons" in out
+
+
+def test_the_command_line_says_how_many_figures_were_not_checked(capsys):
+    answer = EnsaAgent(client=ScriptedClient([], "41.5")).ask("q")
+    answer.grounding = grounding.check("41.5 % of 3 regions in 2025.", SRC)
+    ask.show(answer, sources=False)
+    out = capsys.readouterr().out
+    assert "The figure of this answer was found in the tool results (2 not checked: small whole numbers and years)." in out
 
 
 def test_the_shell_tools_print_their_caveats(capsys):

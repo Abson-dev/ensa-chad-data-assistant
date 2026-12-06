@@ -10,6 +10,7 @@ import pytest
 import uvicorn
 from scripted_model import ScriptedClient
 
+from ensa_agent import tools
 from ensa_agent.agent import EnsaAgent
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -29,7 +30,8 @@ CASES = {
     "attack": ([], "<img src=x onerror=\"window.INJECTED=1\"> <script>window.INJECTED=1</script> **plain**"),
     "caveat": ([[("compare_rounds", {"indicator": "fcs_poor_borderline", "round_a": "2024-02", "round_b": "2025-10"}),
                  ("list_rounds", {})]], "Down by 987.6 points, not 63.7."),
-    "size": ([], "The surveys cover 197,947 households."),
+    # A figure the tools returned, with a small number and a year that are not checked.
+    "size": ([[("list_rounds", {})]], "{households:,} households in {round}, 3 regions."),
 }
 
 
@@ -40,6 +42,8 @@ class Router(EnsaAgent):
     def ask(self, question, on_event=None):
         key = next(k for k in CASES if k in question)
         self.client.script, self.client.answer = CASES[key]
+        if key == "size":
+            self.client.answer = self.client.answer.format(**tools._table("rounds.csv").iloc[0])
         return super().ask(question, on_event)
 
 
@@ -190,5 +194,6 @@ def test_caveats_and_unchecked_figures_are_shown_whatever_the_model_wrote(page):
 
 def test_a_checked_answer_says_so(page):
     turn = ask(page, "size")
-    assert "was found in the tool results" in turn.locator(".grounding.ok").text_content()
-    assert turn.locator(".grounding.warn, .caveats").count() == 0
+    ok = turn.locator(".grounding.ok").text_content()
+    assert "was found in the tool results" in ok and "(2 not checked: small whole numbers and years)" in ok
+    assert turn.locator(".grounding.warn").count() == 0
