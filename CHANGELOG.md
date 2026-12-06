@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed:** the new-round id of `search_variables` and `suggest_mapping` comes from the model and was turned into a file path unchecked; it is now looked up among the scans in `data/new_rounds/`, so it cannot name a file elsewhere.
+
 ## 0.2.0 (2026-11-04)
 
 Quality pass. Not yet run with the live model.

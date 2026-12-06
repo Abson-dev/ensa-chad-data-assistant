@@ -456,8 +456,12 @@ def _plain(s: str) -> str:
 
 
 def _scanned(round_id: str) -> pd.DataFrame | None:
-    path = DATA / "new_rounds" / f"{round_id}.csv"
-    return pd.read_csv(path, keep_default_na=False) if round_id and path.exists() else None
+    """The scan of a new round. The id comes from the model, so it is looked up among the scans in
+    data/new_rounds/ and never turned into a path."""
+    folder = DATA / "new_rounds"
+    scans = {p.stem: p for p in folder.glob("*.csv")} if folder.exists() else {}
+    path = scans.get(round_id)
+    return pd.read_csv(path, keep_default_na=False) if path else None
 
 
 STOP = set("de du des la le les un une et a au aux en dans pour par sur que qui est ce cette votre vos les of the in to a "

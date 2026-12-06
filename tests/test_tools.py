@@ -92,6 +92,17 @@ def test_mapping_asks_for_a_scan_first():
     assert "scan_round.py" in tools.suggest_mapping.call({"new_round": "1999-01", "domain": "fcs"})
 
 
+def test_scan_lookup_stays_in_the_scan_folder():
+    """The round id comes from the model: it may only name a scan in data/new_rounds/, never a path."""
+    outside = tools.DATA / "outside_scan.csv"
+    outside.write_text("variable,label,type\nHHHSex,Sex,categorical\n", encoding="utf-8")
+    try:
+        assert tools._scanned("../outside_scan") is None
+        assert tools._scanned(str(outside.with_suffix(""))) is None
+    finally:
+        outside.unlink()
+
+
 def test_new_round_scan_holds_no_values():
     for f in (tools.DATA / "new_rounds").glob("*.csv"):
         assert list(pd.read_csv(f, nrows=0).columns) == ["variable", "label", "type"]
