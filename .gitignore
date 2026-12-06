@@ -3,6 +3,9 @@
 /demo_data/
 evals/results/
 
+# The data-sharing agreement record of this computer (see agreement.local.example.json)
+agreement.local.json
+
 # Never in this repository
 *.sav
 *.dta

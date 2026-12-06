@@ -27,7 +27,7 @@ from pydantic import BaseModel
 
 AGENT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(AGENT))
-from ensa_agent import tools  # noqa: E402
+from ensa_agent import agreement, tools  # noqa: E402
 
 STATIC = Path(__file__).with_name("static")
 COOKIE = "ensa_agent_session"
@@ -46,7 +46,11 @@ class Unlock(BaseModel):
 
 
 def check_startup(host: str, password: str, allow_unlocked: bool) -> None:
-    """A reachable server never runs without a password."""
+    """A reachable server never runs without a password, nor on real tables without a valid agreement."""
+    try:
+        agreement.require(tools.DATA)
+    except agreement.AgreementError as e:
+        raise SystemExit(str(e)) from None
     if not password and not (allow_unlocked and host in LOOPBACK):
         raise SystemExit("Set APP_PASSWORD (or, on your own computer only, ENSA_AGENT_ALLOW_UNLOCKED=true).")
 

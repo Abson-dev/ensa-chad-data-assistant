@@ -20,6 +20,7 @@ from pathlib import Path
 import pandas as pd
 from anthropic import beta_tool
 
+from . import agreement
 from . import results as res
 
 AGENT_DIR = Path(__file__).resolve().parents[1]
@@ -41,9 +42,14 @@ def begin_question(on_event: Callable[[dict], None] | None = None) -> None:
     ON_EVENT[:] = [on_event] if on_event else []
 
 
-@cache
 def _table(name: str) -> pd.DataFrame:
-    path = DATA / name
+    """A table of data/. Real tables are read only while the data-sharing agreement is valid (agreement.py)."""
+    agreement.require(DATA)
+    return _read(DATA / name)
+
+
+@cache
+def _read(path: Path) -> pd.DataFrame:
     if not path.exists():
         raise FileNotFoundError(f"{path} not found. Build it first: python build_agent_data.py")
     return pd.read_csv(path, dtype={"round_id": str})
