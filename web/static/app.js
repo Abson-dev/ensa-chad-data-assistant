@@ -117,6 +117,37 @@
     return d;
   }
 
+  // The server's check of the answer's figures against this question's tool results (ensa_agent/grounding.py).
+  function grounding(entry) {
+    const g = entry.grounding;
+    if (!g || !g.checked) return [];
+    if (g.ok) return [el("p", "grounding ok", g.checked === 1 ? "The figure of this answer was found in the tool results."
+      : `All ${g.checked} figures of this answer were found in the tool results.`)];
+    const out = [];
+    if (g.unverified && g.unverified.length) {
+      const p = el("p", "grounding warn", `Not found in the tool results, check before use: ${g.unverified.join(", ")}.`);
+      p.title = "The assistant must take every figure from its tools. These were not found there, at the precision written.";
+      out.push(p);
+    }
+    if (g.from_question && g.from_question.length) {
+      const p = el("p", "grounding warn question", `From the question or an earlier turn, not checked: ${g.from_question.join(", ")}.`);
+      p.title = "These figures appear in what was asked or said before, not in this question's tool results.";
+      out.push(p);
+    }
+    return out;
+  }
+
+  // The caveats every tool stored with its result, sent by the server whatever the model wrote or published.
+  function caveats(entry) {
+    if (!entry.caveats || !entry.caveats.length) return null;
+    const box = el("div", "caveats");
+    box.append(el("p", "caveats-title", "Caveats from the data"));
+    const ul = el("ul");
+    entry.caveats.forEach((c) => ul.append(el("li", "", c)));
+    box.append(ul);
+    return box;
+  }
+
   function renderTurn(entry) {
     const turn = el("article", "turn");
     turn.append(el("div", "q", entry.question));
@@ -139,6 +170,9 @@
         r.append(table(pub));
         a.append(r);
       }
+      a.append(...grounding(entry));
+      const cav = caveats(entry);
+      if (cav) a.append(cav);
       a.append(sources(entry));
     }
     turn.append(a);
@@ -197,7 +231,8 @@
           if (!line.startsWith("data: ")) continue;
           const ev = JSON.parse(line.slice(6));
           if (ev.type === "tool") { steps.append(el("li", "", `${ev.tool} ${Object.values(ev.args || {}).join(" · ")}`)); $("tool-count").textContent = Number($("tool-count").textContent) + 1; }
-          if (ev.type === "answer") Object.assign(entry, { text: ev.text, published: ev.published, tool_calls: ev.tool_calls });
+          if (ev.type === "answer") Object.assign(entry, { text: ev.text, published: ev.published, tool_calls: ev.tool_calls,
+            grounding: ev.grounding, caveats: ev.caveats });
           if (ev.type === "error") entry.error = ev.message;
         }
       }

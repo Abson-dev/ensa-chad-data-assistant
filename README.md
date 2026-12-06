@@ -62,7 +62,8 @@ The model chooses which tools to call and which columns and chart type to show. 
 |---|---|
 | **No household data reaches the model** | Only `build_agent_data.py` reads household files. The tools can read only `data/`. Tests scan every generated file for household columns and sampled household identifiers. |
 | **Small cells stay hidden** | Regional cells under 30 households are suppressed in the build. |
-| **Numbers come from tools** | The instructions forbid estimating, and each answer lists its tool calls. |
+| **Numbers come from tools** | The instructions forbid estimating, and each answer lists its tool calls. After the model answers, the server looks for every figure of the answer in that question's tool results ([`grounding.py`](ensa_agent/grounding.py)) and shows the reader any it cannot find. A figure found only in the question or an earlier turn is shown apart, as not checked. |
+| **Caveats reach the reader** | Each tool stores its caveats with its result: unweighted rounds, suppressed cells, seasons, the indicator's definition, point estimates only. The web app and `ask.py` show them under every answer, whether or not the model repeats them or publishes a table. |
 | **Charts cannot mislead on season** | The server refuses a line joining February to October, a chart with duplicate rows, and non-numeric axes. |
 | **Text from the model cannot run** | The browser inserts it as text; a strict Content-Security-Policy forbids outside scripts, and nothing is loaded from outside the app. |
 | **Each question is bounded** | 12 tool rounds, 180 seconds and 500 rows, in [`limits.json`](limits.json). |

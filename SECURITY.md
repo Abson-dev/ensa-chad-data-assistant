@@ -19,4 +19,4 @@ Please report a vulnerability, or any survey data you find in this repository, p
 - **There is one shared password,** with no individual accounts or audit log, and the unlock limit is per address, so it needs a trusted proxy to be meaningful behind one.
 - **HTTPS is not included.** Put it in front of any server reachable from a network.
 - **Text in the data is trusted.** Question labels come from the survey files and reach the model as data. The tools are read-only, which limits what a misleading label could do, but a person should still review drafts such as `suggest_mapping`.
-- **Answers can be wrong.** Check the sources under each answer before using a figure.
+- **Answers can be wrong.** Check the sources under each answer before using a figure. The automatic check of the figures (`ensa_agent/grounding.py`) is a warning, not a proof: a number can match a tool result by chance or be used in the wrong place, and small whole numbers, years and dates are not checked.

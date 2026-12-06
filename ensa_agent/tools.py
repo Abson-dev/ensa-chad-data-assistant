@@ -4,7 +4,10 @@ Every tool reads the aggregate and metadata tables in data/ (built by
 build_agent_data.py). None of them can open a household file, so nothing the
 model sees is a household record. Each call is logged in TRACE so the answer
 can show where its numbers came from, and each table it returns is kept under a
-result id that publish_result can show to the reader.
+result id that publish_result can show to the reader, with the caveats that go
+with it (unweighted rounds, suppressed cells, seasons, ...): the reader sees
+those whatever the model writes. What each tool returns is kept in OUTPUTS, so
+the answer's figures can be checked against it (grounding.py).
 """
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ import re
 import tomllib
 import unicodedata
 from collections.abc import Callable
-from functools import cache
+from functools import cache, wraps
 from pathlib import Path
 
 import pandas as pd
@@ -27,6 +30,7 @@ AGENT_DIR = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("ENSA_AGENT_DATA", AGENT_DIR / "data"))
 LIMITS = json.loads((AGENT_DIR / "limits.json").read_text(encoding="utf-8"))
 TRACE: list[dict] = []
+OUTPUTS: list[str] = []
 RESULTS: dict[str, dict] = {}
 PUBLISHED: list[dict] = []
 ON_EVENT: list[Callable[[dict], None]] = []
@@ -37,9 +41,31 @@ DOMAINS = ("core", "fcs", "rcsi", "lcs", "hhs", "hdds", "exp", "demo")
 def begin_question(on_event: Callable[[dict], None] | None = None) -> None:
     """Forget the tool calls and results of the previous question. The agent runs one question at a time."""
     TRACE.clear()
+    OUTPUTS.clear()
     RESULTS.clear()
     PUBLISHED.clear()
     ON_EVENT[:] = [on_event] if on_event else []
+
+
+def _keep(f: Callable[..., str]) -> Callable[..., str]:
+    """Record what a tool returns, so the answer's figures can be checked against it."""
+    @wraps(f)
+    def run(*args, **kwargs) -> str:
+        out = f(*args, **kwargs)
+        OUTPUTS.append(out)
+        return out
+    return run
+
+
+def caveats() -> list[str]:
+    """The caveats of every result of this question, in order, each once; the unweighted rounds in one line."""
+    out = list(dict.fromkeys(c for r in RESULTS.values() for c in r["caveats"]))
+    unweighted = [c for c in out if c.startswith(UNWEIGHTED)]
+    if len(unweighted) > 1:
+        rounds = {r for c in unweighted for r in c[len(UNWEIGHTED):].rstrip(".").split(", ")}
+        out[out.index(unweighted[0])] = f"{UNWEIGHTED}{_round_list(rounds)}."
+        out = [c for c in out if c not in unweighted[1:]]
+    return out
 
 
 def _table(name: str) -> pd.DataFrame:
@@ -69,16 +95,60 @@ def _csv(df: pd.DataFrame) -> str:
     return df.to_csv(index=False, float_format="%.1f")
 
 
-def _result(df: pd.DataFrame, call: dict, title: str, head: str = "") -> str:
-    """Keep a table for publish_result and return it to the model with its result id."""
+def _result(df: pd.DataFrame, call: dict, title: str, head: str = "", caveats: list[str] | tuple = ()) -> str:
+    """Keep a table for publish_result, with its caveats, and return both to the model with its result id."""
     text = _csv(df)
     if len(df) > MAX_ROWS:
         return text
     rid = f"R{len(RESULTS) + 1}"
+    demo = ["SYNTHETIC DEMO DATA: every value is invented."] if _is_demo() else []
     RESULTS[rid] = {"id": rid, "rows": df.reset_index(drop=True), "title": title, "tool": call["tool"],
-                    "args": call["args"]}
-    demo = "# SYNTHETIC DEMO DATA: every value is invented. Say so in your answer.\n" if _is_demo() else ""
-    return f"result_id: {rid}\n{demo}{head}{text}"
+                    "args": call["args"], "caveats": list(dict.fromkeys(demo + list(caveats)))}
+    demo_line = "# SYNTHETIC DEMO DATA: every value is invented. Say so in your answer.\n" if demo else ""
+    lines = "".join(f"# Caveat: {c}\n" for c in caveats)
+    return f"result_id: {rid}\n{demo_line}{head}{lines}{text}"
+
+
+# ---- Caveats --------------------------------------------------------------------------------------
+
+UNWEIGHTED = "Unweighted (no usable sampling weight): "
+POINT_ESTIMATES = ("Point estimates only: no confidence intervals or significance tests (the Word report has 95% "
+                   "confidence intervals).")
+
+
+def _false(col: pd.Series) -> pd.Series:
+    return col.astype(str).str.lower().eq("false")
+
+
+def _round_list(labels) -> str:
+    seen = set(labels)
+    return ", ".join(r for r in _table("rounds.csv")["round"] if r in seen)
+
+
+def _unweighted(df: pd.DataFrame) -> str | None:
+    """'Unweighted ...: Oct 2021, Oct 2024.' for the rounds of a table that have data but no sampling weight."""
+    flag = _false(df["weighted"]) & (df["n"].fillna(0) > 0)
+    return f"{UNWEIGHTED}{_round_list(df.loc[flag, 'round'])}." if flag.any() else None
+
+
+def _indicator_caveats(indicator: str, t: pd.DataFrame | None = None) -> list[str]:
+    """The definition of the indicator and the caveats of its domain, then those of the rows shown."""
+    info = _table("indicator_catalog.csv").set_index("indicator").loc[indicator]
+    out = [f"{indicator}: {info['label']} ({info['unit']}). {info['definition']}"]
+    if indicator.endswith("_round"):
+        out.append("Round-specific indicator: each round's own items and severities, not comparable across rounds.")
+    if info["domain"] == "exp":
+        out.append("Expenditure: not collected in Oct 2024, and a new module from Oct 2023 makes part of any change "
+                   "across that break methodological: compare Oct 2023 onwards with each other.")
+    if t is not None and not t.empty:
+        if u := _unweighted(t):
+            out.append(u)
+        if "suppressed" in t and (~_false(t["suppressed"]) & t["suppressed"].notna()).any():
+            out.append("Suppressed cells (empty value): fewer than 30 households.")
+        if "season" in t and t.loc[t["n"].fillna(0) > 0, "season"].nunique() > 1:
+            out.append("Rounds from both seasons (February lean season, October post-harvest): compare like with like.")
+    out.append(POINT_ESTIMATES)
+    return out
 
 
 @cache
@@ -110,6 +180,7 @@ UNKNOWN = "Unknown indicator '{}'. Call list_indicators to see the valid ids."
 # ---- Analysis ------------------------------------------------------------------------------------
 
 @beta_tool
+@_keep
 def list_indicators(domain: str = "") -> str:
     """List the indicators available, with id, label, unit and definition.
 
@@ -126,6 +197,7 @@ def list_indicators(domain: str = "") -> str:
 
 
 @beta_tool
+@_keep
 def list_rounds() -> str:
     """List the 14 survey rounds: round id and label, season, questionnaire generation, households,
     whether a sampling weight is available, and the fieldwork window."""
@@ -134,6 +206,7 @@ def list_rounds() -> str:
 
 
 @beta_tool
+@_keep
 def get_indicator(indicator: str, breakdown: str = "national", rounds: str = "", groups: str = "") -> str:
     """Get an indicator by round as a table: value, households with data (n), weighted or not, season.
 
@@ -164,12 +237,12 @@ def get_indicator(indicator: str, breakdown: str = "national", rounds: str = "",
             return f"No rows for groups {grp}. Valid names for {breakdown}: {names}"
     info = cat.loc[indicator]
     t = t.merge(_table("rounds.csv")[["round_id", "season"]], on="round_id", how="left")
-    head = f"# {info['label']} ({info['unit']}). {info['definition']}\n"
-    return _result(t[["round_id", "round", "season", "group", "value", "n", "weighted", "suppressed"]], call,
-                   f"{info['label']} ({info['unit']})", head)
+    t = t[["round_id", "round", "season", "group", "value", "n", "weighted", "suppressed"]]
+    return _result(t, call, f"{info['label']} ({info['unit']})", caveats=_indicator_caveats(indicator, t))
 
 
 @beta_tool
+@_keep
 def compare_rounds(indicator: str, round_a: str, round_b: str, breakdown: str = "national") -> str:
     """Compare an indicator between two rounds: value in each, change (b - a) in points, and whether each
     round is weighted. Point estimates only: no significance test (confidence intervals are in the Word report).
@@ -198,11 +271,19 @@ def compare_rounds(indicator: str, round_a: str, round_b: str, breakdown: str = 
     out = pd.DataFrame({"value_a": x["value"], "value_b": y["value"], "change": y["value"] - x["value"],
                         "n_a": x["n"], "n_b": y["n"], "weighted_a": x["weighted"], "weighted_b": y["weighted"]})
     out = out.reset_index().sort_values("change", ascending=False)
-    season_note = "" if a[-2:] == b[-2:] else " Note: different seasons (February lean-season vs October harvest)."
-    return _result(out, call, f"{indicator}: {a} to {b}", f"# {indicator}: {a} -> {b}.{season_note}\n")
+    names = dict(zip(_table("rounds.csv")["round_id"], _table("rounds.csv")["round"], strict=False))
+    cav = _indicator_caveats(indicator)
+    unweighted = [names.get(r, r) for r, w in ((a, x["weighted"]), (b, y["weighted"])) if _false(w).any()]
+    if unweighted:
+        cav.insert(1, f"{UNWEIGHTED}{_round_list(unweighted)}.")
+    if a[-2:] != b[-2:]:
+        cav.insert(1, f"{names.get(a, a)} and {names.get(b, b)} are different seasons (February lean season, October "
+                      "post-harvest): part of the change is seasonal.")
+    return _result(out, call, f"{indicator}: {a} to {b}", f"# {indicator}: {a} -> {b}.\n", cav)
 
 
 @beta_tool
+@_keep
 def rank_regions(indicator: str, round_id: str) -> str:
     """Rank all regions on an indicator in one round, highest first, with each region's gap to the national value.
 
@@ -225,10 +306,12 @@ def rank_regions(indicator: str, round_id: str) -> str:
     out = reg[["group", "value", "n", "weighted"]].rename(columns={"group": "region"}).copy()
     out["national"] = float(nat.iloc[0])
     out["gap_to_national"] = out["value"] - out["national"]
-    return _result(out.sort_values("value", ascending=False), call, f"{indicator} by region, {rid[0]}")
+    cav = _indicator_caveats(indicator, t[t["breakdown"] == "region"])
+    return _result(out.sort_values("value", ascending=False), call, f"{indicator} by region, {rid[0]}", caveats=cav)
 
 
 @beta_tool
+@_keep
 def relate_indicators(indicator_x: str, indicator_y: str, round_id: str) -> str:
     """Relate two indicators across the regions of one round: both values per region, with Pearson and
     Spearman correlations. A descriptive association between regions, not causation, and not a household-level result.
@@ -259,7 +342,10 @@ def relate_indicators(indicator_x: str, indicator_y: str, round_id: str) -> str:
     pearson = out[indicator_x].corr(out[indicator_y])
     spearman = out[indicator_x].rank().corr(out[indicator_y].rank())
     head = f"# {len(out)} regions, {rid[0]}. Pearson r = {pearson:.2f}, Spearman rho = {spearman:.2f}.\n"
-    return _result(out, call, f"{indicator_x} and {indicator_y} by region, {rid[0]}", head)
+    cav = ["A descriptive association between regions: not causation, and not a household-level result."]
+    for i in (indicator_x, indicator_y):
+        cav += _indicator_caveats(i, t[t["indicator"] == i])
+    return _result(out, call, f"{indicator_x} and {indicator_y} by region, {rid[0]}", head, list(dict.fromkeys(cav)))
 
 
 # ---- Merging process -----------------------------------------------------------------------------
@@ -273,6 +359,7 @@ def _rules(target: str, round_id: str = "") -> pd.DataFrame:
 
 
 @beta_tool
+@_keep
 def get_crosswalk(domain: str, target: str = "", round_id: str = "") -> str:
     """Harmonisation rules: for each target variable and round, the method, the source variable(s) in the
     original SPSS file, and a note (e.g. why a variable is missing in a round).
@@ -295,6 +382,7 @@ def get_crosswalk(domain: str, target: str = "", round_id: str = "") -> str:
 
 
 @beta_tool
+@_keep
 def trace_variable(target: str, round_id: str = "") -> str:
     """Trace one harmonised variable from the original files to the final file, round by round: the source
     variable, the method, its question label, and the independent Stata check (non-missing values on each side,
@@ -324,7 +412,7 @@ def trace_variable(target: str, round_id: str = "") -> str:
     out = rounds.merge(out, on="round_id")
     head = ("# status OK: the final value matches the original after the documented rule. NOT COLLECTED: not asked "
             "in that round. INPUT ONLY: used to derive another variable, not kept in the final file.\n")
-    return _result(out, call, f"How {rules['target'].iloc[0]} was merged", head)
+    return _result(out, call, f"How {rules['target'].iloc[0]} was merged", head, [_stata_run()])
 
 
 # Crosswalk targets stored under another name in the final file.
@@ -336,6 +424,7 @@ def _alias(target: str) -> str:
 
 
 @beta_tool
+@_keep
 def get_recode_table(variable: str, round_id: str = "") -> str:
     """The documented recode applied to a variable: code lists per round (LCS answers and severity, demographic
     codes) or, for other domains, the scoring settings. Use with trace_variable to explain 'recoded' values.
@@ -369,6 +458,7 @@ def get_recode_table(variable: str, round_id: str = "") -> str:
 
 
 @beta_tool
+@_keep
 def get_merge_status(domain: str = "", round_id: str = "") -> str:
     """Result of the independent Stata check of the merge. Without a domain: per domain, variable x round cells
     OK, not collected and in mismatch, and households matched. With a domain: the same per variable.
@@ -396,10 +486,16 @@ def get_merge_status(domain: str = "", round_id: str = "") -> str:
             f"round x domain merges with a household on one side only: "
             f"{int((mg['only_in_source'] + mg['only_in_final'] + mg['bad_hh_id'] > 0).sum())}. "
             f"Stata run: {build_info().get('stata_checked_at', 'unknown')}.\n")
-    return _result(out, call, f"Stata check of the merge{': ' + domain if domain else ''}", head)
+    return _result(out, call, f"Stata check of the merge{': ' + domain if domain else ''}", head, [_stata_run()])
+
+
+def _stata_run() -> str:
+    return (f"The Stata check describes the files of its run ({build_info().get('stata_checked_at', 'date unknown')}); "
+            "a later rebuild of the merged files is not covered by it.")
 
 
 @beta_tool
+@_keep
 def get_quality_checks(domain: str) -> str:
     """Per-round quality checks for one domain: completeness, invalid or imputed values, and agreement
     of the recomputed indicator with the original analysts' variable (vs_orig_* columns).
@@ -415,6 +511,7 @@ def get_quality_checks(domain: str) -> str:
 
 
 @beta_tool
+@_keep
 def search_data_issues(keyword: str = "") -> str:
     """Data issues found during harmonisation (reversed codes, missing weights, skip patterns, ...), with
     the rounds affected, what was found and how it is handled.
@@ -432,6 +529,7 @@ def search_data_issues(keyword: str = "") -> str:
 
 
 @beta_tool
+@_keep
 def search_variables(term: str, round_id: str = "") -> str:
     """Search the variable inventory of the original files (metadata only) by concept, harmonised name, source
     name or question label. Also searches the metadata of any new round scanned with scan_round.py.
@@ -503,6 +601,7 @@ def suggest_candidates(scan: pd.DataFrame, target: str, new_round: str, top: int
 
 
 @beta_tool
+@_keep
 def suggest_mapping(new_round: str, domain: str, target: str = "") -> str:
     """Draft crosswalk rules for a NEW round from its scanned metadata (scan_round.py): for each target, the likeliest
     source variables. A draft for a person to review: it changes nothing, and a target with no candidate is listed.
@@ -524,12 +623,15 @@ def suggest_mapping(new_round: str, domain: str, target: str = "") -> str:
     out = pd.concat([p for p in parts if not p.empty], ignore_index=True) if found else pd.DataFrame()
     missing = [t for t in targets if t not in found]
     head = f"# DRAFT for human review, nothing changed. No candidate for: {missing or 'none'}.\n"
-    return _result(out, call, f"Draft mapping for {new_round}: {domain}", head) if found else head
+    cav = ["Draft for a person to review: nothing was changed. A same-name match can hide a changed meaning, and codes "
+           "can flip between rounds: check the value labels."]
+    return _result(out, call, f"Draft mapping for {new_round}: {domain}", head, cav) if found else head
 
 
 # ---- Publishing ----------------------------------------------------------------------------------
 
 @beta_tool
+@_keep
 def publish_result(result_id: str, chart: str = "table", x: str = "", y: str = "", series: str = "", title: str = "",
                    note: str = "") -> str:
     """Show a table returned by another tool to the reader, with an optional chart and a CSV download. Call it
