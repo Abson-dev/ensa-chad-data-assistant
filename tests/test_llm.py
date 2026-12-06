@@ -174,14 +174,15 @@ def test_a_tool_error_goes_back_to_the_model_as_an_error():
     assert block["type"] == "tool_result" and block["is_error"] and block["tool_use_id"] == "toolu_0_0"
 
 
-def test_the_anthropic_path_counts_the_cache_apart():
+def test_the_anthropic_path_counts_the_cache_apart_over_every_call():
     from scripted_model import NS, text
 
     client = ScriptedClient([])
     use = NS(input_tokens=100, output_tokens=7, cache_read_input_tokens=900, cache_creation_input_tokens=50)
-    client.replies = [NS(content=[text("ok")], stop_reason="end_turn", usage=use)]
+    call = NS(type="tool_use", id="toolu_x", name="list_rounds", input={})
+    client.replies = [NS(content=[call], stop_reason="tool_use", usage=use), NS(content=[text("ok")], stop_reason="end_turn", usage=use)]
     a = EnsaAgent(client=client).ask("q")
-    assert (a.input_tokens, a.output_tokens, a.cache_read_tokens, a.cache_creation_tokens) == (1050, 7, 900, 50)
+    assert (a.input_tokens, a.output_tokens, a.cache_read_tokens, a.cache_creation_tokens) == (2100, 14, 1800, 100)
 
 
 def test_a_paused_turn_is_sent_back_to_continue():

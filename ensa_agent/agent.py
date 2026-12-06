@@ -36,7 +36,7 @@ class Answer:
                                                      "ok": True})
     # The caveats of every tool result of the question, shown to the reader whatever the model wrote or published.
     caveats: list[str] = field(default_factory=list)
-    # Part of input_tokens read from or written to the prompt cache.
+    # Part of input_tokens read from or written to the prompt cache, for the cost of a question (evals).
     cache_read_tokens: int = 0
     cache_creation_tokens: int = 0
 
