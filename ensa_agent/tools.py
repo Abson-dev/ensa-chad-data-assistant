@@ -614,8 +614,9 @@ def _scanned(round_id: str) -> pd.DataFrame | None:
     return pd.read_csv(path, keep_default_na=False) if path else None
 
 
-STOP = set("de du des la le les un une et a au aux en dans pour par sur que qui est ce cette votre vos les of the in to a "
-           "for or and is how many has have your menage menages household jours days nombre number".split())
+STOP = {"a", "and", "au", "aux", "ce", "cette", "dans", "days", "de", "des", "du", "en", "est", "et", "for", "has",
+        "have", "household", "how", "in", "is", "jours", "la", "le", "les", "many", "menage", "menages", "nombre",
+        "number", "of", "or", "par", "pour", "que", "qui", "sur", "the", "to", "un", "une", "vos", "votre", "your"}
 
 
 def _tokens(label: str) -> set[str]:
