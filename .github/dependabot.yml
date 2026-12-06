@@ -1,0 +1,19 @@
+# Dependency updates. Security updates for vulnerable packages are enabled in the repository settings
+# and arrive as separate pull requests; these monthly version updates are grouped to limit noise.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    groups:
+      python:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
