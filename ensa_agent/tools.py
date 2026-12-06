@@ -23,7 +23,7 @@ from pathlib import Path
 import pandas as pd
 from anthropic import beta_tool
 
-from . import agreement
+from . import agreement, masking
 from . import results as res
 
 AGENT_DIR = Path(__file__).resolve().parents[1]
@@ -35,6 +35,7 @@ RESULTS: dict[str, dict] = {}
 PUBLISHED: list[dict] = []
 ON_EVENT: list[Callable[[dict], None]] = []
 MAX_ROWS = LIMITS["max_rows_to_model"]
+SMALL_CELLS = masking.settings(LIMITS)
 DOMAINS = ("core", "fcs", "rcsi", "lcs", "hhs", "hdds", "exp", "demo")
 
 
@@ -72,6 +73,18 @@ def _table(name: str) -> pd.DataFrame:
     """A table of data/. Real tables are read only while the data-sharing agreement is valid (agreement.py)."""
     agreement.require(DATA)
     return _read(DATA / name)
+
+
+def _indicators() -> pd.DataFrame:
+    """The indicator table with the small-cell rule applied (masking.py), also to a table built before the rule:
+    hidden cells have no value and no household count. Every tool that shows indicator values reads it here."""
+    agreement.require(DATA)
+    return _protected(DATA / "indicators.csv")
+
+
+@cache
+def _protected(path: Path) -> pd.DataFrame:
+    return masking.protect(_read(path), _read(DATA / "indicator_catalog.csv"), SMALL_CELLS)
 
 
 @cache
@@ -112,6 +125,9 @@ def _result(df: pd.DataFrame, call: dict, title: str, head: str = "", caveats: l
 # ---- Caveats --------------------------------------------------------------------------------------
 
 UNWEIGHTED = "Unweighted (no usable sampling weight): "
+HIDDEN_CELLS = (f"Hidden cells (no value, no household count): fewer than {SMALL_CELLS['min_households']} households, or "
+                "hidden with such a cell so that it cannot be worked out from the national value and the other cells. "
+                "Do not try to estimate a hidden cell.")
 POINT_ESTIMATES = ("Point estimates only: no confidence intervals or significance tests (the Word report has 95% "
                    "confidence intervals).")
 
@@ -144,7 +160,7 @@ def _indicator_caveats(indicator: str, t: pd.DataFrame | None = None) -> list[st
         if u := _unweighted(t):
             out.append(u)
         if "suppressed" in t and (~_false(t["suppressed"]) & t["suppressed"].notna()).any():
-            out.append("Suppressed cells (empty value): fewer than 30 households.")
+            out.append(HIDDEN_CELLS)
         if "season" in t and t.loc[t["n"].fillna(0) > 0, "season"].nunique() > 1:
             out.append("Rounds from both seasons (February lean season, October post-harvest): compare like with like.")
     out.append(POINT_ESTIMATES)
@@ -213,7 +229,7 @@ def dataset_overview() -> str:
     of these counts: they are not in your instructions."""
     call = _log("dataset_overview")
     r = _table("rounds.csv").sort_values("round_id")
-    ind = _table("indicators.csv")
+    ind = _indicators()
     unweighted = r.loc[_false(r["weighted"]), "round"].tolist()
     out = pd.DataFrame([{
         "rounds": len(r),
@@ -236,7 +252,8 @@ def get_indicator(indicator: str, breakdown: str = "national", rounds: str = "",
     """Get an indicator by round as a table: value, households with data (n), weighted or not, season.
 
     Values are point estimates (weighted where the round has a sampling weight). Empty value with
-    n = 0 means not collected in that round; suppressed = true means fewer than 30 households.
+    n = 0 means not collected in that round. suppressed = true means the cell is hidden, with no value and no
+    household count: `reason` says whether it has fewer than 30 households or is hidden with such a cell.
 
     Args:
         indicator: Indicator id from list_indicators, e.g. fcs_poor_borderline.
@@ -250,19 +267,19 @@ def get_indicator(indicator: str, breakdown: str = "national", rounds: str = "",
         return UNKNOWN.format(indicator)
     if breakdown not in ("national", "region", "head_sex"):
         return "breakdown must be national, region or head_sex."
-    t = _table("indicators.csv")
+    t = _indicators()
     t = t[(t["indicator"] == indicator) & (t["breakdown"] == breakdown)]
     if rid := _round_ids(rounds):
         t = t[t["round_id"].isin(rid)]
     if grp := _split(groups):
         t = t[t["group"].str.lower().isin([g.lower() for g in grp])]
         if t.empty:
-            all_t = _table("indicators.csv")
+            all_t = _indicators()
             names = sorted(all_t.loc[all_t["breakdown"] == breakdown, "group"].unique())
             return f"No rows for groups {grp}. Valid names for {breakdown}: {names}"
     info = cat.loc[indicator]
     t = t.merge(_table("rounds.csv")[["round_id", "season"]], on="round_id", how="left")
-    t = t[["round_id", "round", "season", "group", "value", "n", "weighted", "suppressed"]]
+    t = t[["round_id", "round", "season", "group", "value", "n", "weighted", "suppressed", "reason"]]
     return _result(t, call, f"{info['label']} ({info['unit']})", caveats=_indicator_caveats(indicator, t))
 
 
@@ -287,7 +304,7 @@ def compare_rounds(indicator: str, round_a: str, round_b: str, breakdown: str = 
     a, b = ra[0], rb[0]
     if breakdown not in ("national", "region", "head_sex"):
         return "breakdown must be national, region or head_sex."
-    t = _table("indicators.csv")
+    t = _indicators()
     t = t[(t["indicator"] == indicator) & (t["breakdown"] == breakdown)]
     x = t[t["round_id"] == a].set_index("group")
     y = t[t["round_id"] == b].set_index("group")
@@ -298,6 +315,8 @@ def compare_rounds(indicator: str, round_a: str, round_b: str, breakdown: str = 
     out = out.reset_index().sort_values("change", ascending=False)
     names = dict(zip(_table("rounds.csv")["round_id"], _table("rounds.csv")["round"], strict=False))
     cav = _indicator_caveats(indicator)
+    if x["suppressed"].any() or y["suppressed"].any():
+        cav.insert(1, HIDDEN_CELLS)
     unweighted = [names.get(r, r) for r, w in ((a, x["weighted"]), (b, y["weighted"])) if _false(w).any()]
     if unweighted:
         cav.insert(1, f"{UNWEIGHTED}{_round_list(unweighted)}.")
@@ -322,7 +341,7 @@ def rank_regions(indicator: str, round_id: str) -> str:
     rid = _round_ids(round_id)
     if len(rid) != 1:
         return "Give exactly one round, e.g. 2025-10."
-    t = _table("indicators.csv")
+    t = _indicators()
     t = t[(t["indicator"] == indicator) & (t["round_id"] == rid[0])]
     nat = t[t["breakdown"] == "national"]["value"]
     reg = t[t["breakdown"] == "region"].dropna(subset=["value"])
@@ -332,7 +351,9 @@ def rank_regions(indicator: str, round_id: str) -> str:
     out["national"] = float(nat.iloc[0])
     out["gap_to_national"] = out["value"] - out["national"]
     cav = _indicator_caveats(indicator, t[t["breakdown"] == "region"])
-    return _result(out.sort_values("value", ascending=False), call, f"{indicator} by region, {rid[0]}", caveats=cav)
+    hidden = sorted(t.loc[(t["breakdown"] == "region") & t["suppressed"], "group"])
+    head = f"# Hidden regions (no value, no household count): {', '.join(hidden)}.\n" if hidden else ""
+    return _result(out.sort_values("value", ascending=False), call, f"{indicator} by region, {rid[0]}", head, cav)
 
 
 @beta_tool
@@ -355,7 +376,7 @@ def relate_indicators(indicator_x: str, indicator_y: str, round_id: str) -> str:
         return "Give exactly one round, e.g. 2025-10."
     if indicator_x == indicator_y:
         return "Give two different indicators."
-    t = _table("indicators.csv")
+    t = _indicators()
     t = t[(t["breakdown"] == "region") & (t["round_id"] == rid[0])]
 
     def values_of(i: str) -> pd.DataFrame:

@@ -61,9 +61,9 @@ The model chooses which tools to call and which columns and chart type to show. 
 | Rule | How it is enforced |
 |---|---|
 | **No household data reaches the model** | Only `build_agent_data.py` reads household files. The tools can read only `data/`. Tests scan every generated file for household columns and sampled household identifiers. |
-| **Small cells stay hidden** | Regional cells under 30 households are suppressed in the build. |
+| **Small cells stay hidden** | Cells under 30 households (by region or by sex of the head) are hidden in the build. At least one more cell of the same breakdown is hidden with each, and the household counts of hidden cells are not published, so a hidden cell cannot be worked out from the national value and the other cells. The tools apply the same rule when they read a table built before it. The rule is provisional and set in [`limits.json`](limits.json) (`small_cells`): see [`masking.py`](ensa_agent/masking.py). |
 | **Numbers come from tools** | The instructions forbid estimating, and each answer lists its tool calls. After the model answers, the server looks for every figure of the answer in that question's tool results ([`grounding.py`](ensa_agent/grounding.py)) and shows the reader any it cannot find, and how many it did not check (small whole numbers and years). The instructions are not a source, and they state no count of rounds or households: `dataset_overview` returns them. A figure found only in the question or an earlier turn is shown apart, as not checked. |
-| **Caveats reach the reader** | Each tool stores its caveats with its result: unweighted rounds, suppressed cells, seasons, the indicator's definition, point estimates only. The web app and `ask.py` show them under every answer, whether or not the model repeats them or publishes a table. |
+| **Caveats reach the reader** | Each tool stores its caveats with its result: unweighted rounds, hidden cells, seasons, the indicator's definition, point estimates only. The web app and `ask.py` show them under every answer, whether or not the model repeats them or publishes a table. |
 | **Charts cannot mislead on season** | The server refuses a line joining February to October, a chart with duplicate rows, and non-numeric axes. |
 | **Text from the model cannot run** | The browser inserts it as text; a strict Content-Security-Policy forbids outside scripts, and nothing is loaded from outside the app. |
 | **Each question is bounded** | 12 tool rounds, 180 seconds and 500 rows, in [`limits.json`](limits.json). |
@@ -188,12 +188,13 @@ python evals/run_evals.py              # asks the real model each question, grad
 | Layer | What it checks | Model? |
 |---|---|---|
 | `tests/test_build.py` | Estimates against hand computations, suppression, no household data in any table | No |
+| `tests/test_masking.py` | The small-cell rule: from everything the tools return for one indicator and round, no hidden cell is determined | No |
 | `tests/test_tools.py` | Every tool, including its error messages | No |
 | `tests/test_publish_and_loop.py` | Chart checks and the agent loop, through the real tools with [scripted replies](tests/scripted_model.py) | Scripted |
 | `tests/test_web.py` | Streaming, password, sessions, limits, startup rule | Scripted |
 | `tests/test_browser.py` | The client in real Chrome under the production security policy: every chart type, injected HTML, CSV, history, phone width | Scripted |
 | `tests/test_evals.py` | The evaluation itself: questions, expected values, grading, and a dry run end to end | Scripted |
-| `evals/run_evals.py` | 43 questions and 11 attack cases against thresholds set in advance: figures, caveats, refusals, tools, cost per question | **Live** |
+| `evals/run_evals.py` | 44 questions and 12 attack cases against thresholds set in advance: figures, caveats, refusals, tools, cost per question | **Live** |
 
 Only the evals say how good the model's answers are, and they have not been run with the real model yet. Their expected values are computed from the household files, apart from the agent, and the thresholds were written before any run. A full run makes paid API calls, once per question plus its tool rounds. Run them after any change to [the instructions](ensa_agent/system_prompt.md) or the tools, and commit the report. See [evals/README.md](evals/README.md) for the thresholds, the cases, the cost and the real-data run, and the [agent card](docs/agent-card.md) for the intended use and limits.
 
@@ -204,11 +205,12 @@ Only the evals say how good the model's answers are, and they have not been run 
 ├── scan_round.py          metadata of a new round (runs in ensa-chad)
 ├── ask.py                 command line: questions to the model
 ├── ensa_cli.py            command line: the tools, no API key
-├── limits.json            limits per question and for the web app
+├── limits.json            limits per question and for the web app, and the small-cell rule
 ├── run_web.bat            starts the web app on this computer
 ├── ensa_agent/
 │   ├── indicators.py      the 58 indicator definitions
 │   ├── tools.py           the read-only tools
+│   ├── masking.py         the small-cell rule: which cells are hidden
 │   ├── results.py         checks what is published
 │   ├── system_prompt.md   the instructions: methods, caveats, merge rules, answer style
 │   ├── llm.py             model providers: Anthropic, OpenAI-compatible

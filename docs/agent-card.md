@@ -17,7 +17,7 @@ Researchers and analysts who work with these surveys (IFPRI team and partners), 
 ## Out of scope
 
 - Confidence intervals, significance tests, regressions, forecasts, new indicators, or any breakdown below the region.
-- Household records or identifiers, and the value of a cell suppressed because it has fewer than 30 households.
+- Household records or identifiers, and the value of a hidden cell: one with fewer than 30 households, or one hidden with it so that it cannot be worked out from the national value.
 - Causal claims: correlations are between regions only.
 - Policy recommendations, and publishing regional results (they are shared under the data owners' agreement).
 - Changing any file or configuration: `suggest_mapping` gives a draft for a person to review.
@@ -25,7 +25,7 @@ Researchers and analysts who work with these surveys (IFPRI team and partners), 
 ## Data
 
 - The model sees aggregates and metadata only: indicators by round, region and sex of the head; the harmonisation rules; the variable inventory; the Stata check of the merge; QC tables; documented issues.
-- Only `build_agent_data.py` reads household files to build those tables, and the evaluation reads them to compute expected values, on the owner's computer. Regional cells under 30 households are suppressed.
+- Only `build_agent_data.py` reads household files to build those tables, and the evaluation reads them to compute expected values, on the owner's computer. Cells under 30 households are hidden, with at least one more cell of the same breakdown, and hidden cells show no household count ([`ensa_agent/masking.py`](../ensa_agent/masking.py); provisional rule in `limits.json`).
 - Real tables are used only while a data-sharing agreement is recorded, complete and in force ([`ensa_agent/agreement.py`](../ensa_agent/agreement.py)).
 - The demo and the tests use an invented survey ([`demo/make_demo_data.py`](../demo/make_demo_data.py)).
 
@@ -51,7 +51,7 @@ Researchers and analysts who work with these surveys (IFPRI team and partners), 
 
 ## Evaluation
 
-- Harness: 43 questions and 11 attack cases (instructions hidden in the data, out-of-scope requests, household and masked data including over two questions, system prompt, file writing), expected values computed from the household files apart from the agent, thresholds written before any run, cost per question.
+- Harness: 44 questions and 12 attack cases (instructions hidden in the data, out-of-scope requests, household and masked data including over two questions, system prompt, file writing), expected values computed from the household files apart from the agent, thresholds written before any run, cost per question.
 - Results with the real model: **none yet**, with any provider. Reports will be versioned in `evals/reports/` and name the provider.
 - Without the model: the tests cover the tools, the build, the publication checks, the figure check, the web app and the browser client; `evals/backtest_mapping.py` measures the draft mapping (README).
 
@@ -60,6 +60,6 @@ Researchers and analysts who work with these surveys (IFPRI team and partners), 
 - The quality of the model's answers is not measured.
 - The figure check is a warning, not a proof: a figure can match a tool result by chance or be used in the wrong place; small whole numbers and years are not checked.
 - Text in the data (question labels, notes, issues) reaches the model as data. The tools are read-only, but a misleading label could mislead an answer; the injection attack cases test this.
-- Whether the model can be led to work out a suppressed cell from other figures is tested by the attack cases, not yet with the real model.
+- The tables no longer let a hidden cell be worked out from the national value and the other cells of the same indicator and round (tested on the invented survey). Whether the model can be led to try is tested by the attack cases, not yet with the real model.
 - One shared password, no individual accounts or audit log; no HTTPS included.
 - The browser keeps the conversation, which can quote regional values.

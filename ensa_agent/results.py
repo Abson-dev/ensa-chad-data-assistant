@@ -21,8 +21,8 @@ def records(df: pd.DataFrame) -> list[dict]:
     """JSON-safe rows: missing values become null."""
     out = []
     for row in df.to_dict(orient="records"):
-        out.append({k: (None if isinstance(v, float) and math.isnan(v) else v.item() if hasattr(v, "item") else v)
-                    for k, v in row.items()})
+        out.append({k: (None if v is pd.NA or isinstance(v, float) and math.isnan(v) else v.item() if hasattr(v, "item")
+                        else v) for k, v in row.items()})
     return out
 
 

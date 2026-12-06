@@ -55,9 +55,21 @@ def test_regional_estimate_matches_a_hand_computation():
 @demo_only
 def test_small_region_is_suppressed_but_counted_nationally():
     small = cell("fcs_poor", "2025-10", "region", "Tibesti")
-    assert small.n == 20 and pd.isna(small.value) and bool(small.suppressed)
+    assert pd.isna(small.n) and pd.isna(small.value) and bool(small.suppressed) and "fewer than 30" in small.reason
     d = table("core")
     assert cell("fcs_poor", "2025-10").n == (d.round_id == "2025-10").sum()
+
+
+@demo_only
+def test_the_next_smallest_region_is_hidden_with_the_small_one():
+    # Tibesti has 20 households a round in the invented survey, Salamat 60: the next smallest region.
+    d = table("core")
+    sizes = d[d.round_id == "2025-10"].groupby("admin1").size().sort_values()
+    assert sizes.index[0] == "Tibesti" and sizes.iloc[0] < 30 and sizes.index[1] == "Salamat"
+    other = cell("fcs_poor", "2025-10", "region", "Salamat")
+    assert pd.isna(other.n) and pd.isna(other.value) and bool(other.suppressed) and "smaller cell" in other.reason
+    shown = cell("fcs_poor", "2025-10", "region", "Lac")
+    assert shown.n == sizes["Lac"] and not shown.suppressed
 
 
 @demo_only
