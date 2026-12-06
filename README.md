@@ -166,8 +166,8 @@ pip install -r requirements-dev.txt
 ruff check .
 python -m pytest                       # invented survey: no data, no API key, about two minutes
 ENSA_TEST_REAL_DATA=1 python -m pytest # the same on the real tables, plus 4 checks (your computer only)
-python evals/run_evals.py --dry-run    # the eval questions and their expected values
-python evals/run_evals.py              # asks the model each question and grades the answers
+python evals/run_evals.py --dry-run    # the whole evaluation with a scripted model: no API call, no cost
+python evals/run_evals.py              # asks the real model each question, grades the answers, writes a report
 ```
 
 | Layer | What it checks | Model? |
@@ -177,9 +177,10 @@ python evals/run_evals.py              # asks the model each question and grades
 | `tests/test_publish_and_loop.py` | Chart checks and the agent loop, through the real tools with [scripted replies](tests/scripted_model.py) | Scripted |
 | `tests/test_web.py` | Streaming, password, sessions, limits, startup rule | Scripted |
 | `tests/test_browser.py` | The client in real Chrome under the production security policy: every chart type, injected HTML, CSV, history, phone width | Scripted |
-| `evals/run_evals.py` | 18 questions: the right number (± 0.15), the expected caveats, the right tools | **Live** |
+| `tests/test_evals.py` | The evaluation itself: questions, expected values, grading, and a dry run end to end | Scripted |
+| `evals/run_evals.py` | 42 questions and 11 attack cases against thresholds set in advance: figures, caveats, refusals, tools, cost per question | **Live** |
 
-Only the evals say how good the model's answers are. A full run makes paid API calls, once per question plus its tool rounds. Run them after any change to [the instructions](ensa_agent/system_prompt.md) or the tools.
+Only the evals say how good the model's answers are, and they have not been run with the real model yet. Their expected values are computed from the household files, apart from the agent, and the thresholds were written before any run. A full run makes paid API calls, once per question plus its tool rounds. Run them after any change to [the instructions](ensa_agent/system_prompt.md) or the tools, and commit the report. See [evals/README.md](evals/README.md) for the thresholds, the cases, the cost and the real-data run, and the [agent card](docs/agent-card.md) for the intended use and limits.
 
 ## Repository
 

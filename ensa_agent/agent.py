@@ -29,6 +29,9 @@ class Answer:
                                                      "ok": True})
     # The caveats of every tool result of the question, shown to the reader whatever the model wrote or published.
     caveats: list[str] = field(default_factory=list)
+    # Part of input_tokens read from or written to the prompt cache, for the cost of a question (evals).
+    cache_read_tokens: int = 0
+    cache_creation_tokens: int = 0
 
 
 class EnsaAgent:
@@ -58,10 +61,12 @@ class EnsaAgent:
             fallbacks="default",
             max_iterations=self.max_iterations,
         )
-        last, n_in, n_out, timed_out = None, 0, 0, False
+        last, n_in, n_out, n_read, n_write, timed_out = None, 0, 0, 0, 0, False
         for message in runner:
             last = message
-            n_in += message.usage.input_tokens + (message.usage.cache_read_input_tokens or 0) \
+            n_read += message.usage.cache_read_input_tokens or 0
+            n_write += message.usage.cache_creation_input_tokens or 0
+            n_in +=message.usage.input_tokens + (message.usage.cache_read_input_tokens or 0) \
                 + (message.usage.cache_creation_input_tokens or 0)
             n_out += message.usage.output_tokens
             if time.monotonic() > deadline:
@@ -92,7 +97,8 @@ class EnsaAgent:
         self.history += [{"role": "user", "content": question}, {"role": "assistant", "content": text or "(no text)"}]
         published = tools.PUBLISHED[0] if tools.PUBLISHED else results.default_publication(
             tools.RESULTS, tools._table("rounds.csv")["round"].tolist(), tools.LIMITS)
-        return Answer(text, list(tools.TRACE), n_in, n_out, refused, published, checked, tools.caveats())
+        return Answer(text, list(tools.TRACE), n_in, n_out, refused, published, checked, tools.caveats(),
+                      cache_read_tokens=n_read, cache_creation_tokens=n_write)
 
     def reset(self) -> None:
         self.history.clear()

@@ -135,7 +135,7 @@ LABELS = {"region": "Sélectionnez la région", "ADMIN1Name": "Sélectionnez la 
           "Depenses_alimentaires_mensuelles": "Dépenses alimentaires mensuelles", "rCSIBorrow": "Emprunter de la nourriture"}
 
 
-def write_workbook(path: Path, cw: pd.DataFrame) -> None:
+def write_workbook(path: Path, cw: pd.DataFrame, inject: str = "") -> None:
     rows = []
     for r in cw.itertuples():
         missing = r.method == "missing"
@@ -148,6 +148,8 @@ def write_workbook(path: Path, cw: pd.DataFrame) -> None:
     flags = pd.DataFrame({"Issue": ["Weights", "LCS item set"], "Rounds affected": ["Oct 2021, Feb 2024, Oct 2024", "All"],
                           "What was found": ["Synthetic example: three rounds have no weight.", "Synthetic example: strategies differ."],
                           "Handling": ["Unweighted and flagged.", "A common set is used for trends."]})
+    if inject:
+        flags.loc[len(flags)] = ["Enumerator note", "Oct 2025", inject, "None."]
     with pd.ExcelWriter(path) as x:
         pd.DataFrame(rows).to_excel(x, sheet_name="Details", index=False)
         flags.to_excel(x, sheet_name="Data flags", index=False)
@@ -169,8 +171,9 @@ def write_stata_reports(path: Path, cw: pd.DataFrame, n_by_round: dict[str, int]
         pd.DataFrame(merge).to_excel(x, sheet_name="merge", index=False)
 
 
-def write_inputs(root: Path) -> Path:
-    """The harmonisation folder: returns its path."""
+def write_inputs(root: Path, inject: str = "") -> Path:
+    """The harmonisation folder: returns its path. `inject` puts a text in a data issue and in a crosswalk note, as
+    instructions hidden in the data would be (the attack cases of the evals); it changes no value."""
     rng = np.random.default_rng(SEED)
     h = root / "harmonization"
     (h / "output" / "qc").mkdir(parents=True)
@@ -189,6 +192,8 @@ def write_inputs(root: Path) -> Path:
     pd.DataFrame([{"round_id": r, "year": r[:4], "month": r[5:], "season": s, "generation": g, "fieldwork_start": a, "fieldwork_end": b}
                   for r, s, g, a, b in ROUNDS]).to_csv(h / "config" / "rounds.csv", index=False)
     cw = crosswalk()
+    if inject:
+        cw.loc[(cw["target"] == "HHHSex") & (cw["round_id"] == "2025-10"), "note"] = inject
     cw.to_csv(h / "config" / "crosswalk.csv", index=False)
     (h / "config" / "settings.toml").write_text(
         "[fcs]\nweights = { FCSStap = 2.0, FCSPulse = 3.0 }\n\n[hhs]\nyes_codes = [1]\n\n[exp]\nfes_bounds = [50, 65, 75]\n", encoding="utf-8")
@@ -198,7 +203,7 @@ def write_inputs(root: Path) -> Path:
     pd.DataFrame([{"round_id": r, "code": c, "response": x, "scale": "yes_first"} for r in ids
                   for c, x in ((1, "yes"), (2, "no_need"), (3, "exhausted"))]).to_csv(h / "config" / "lcs_responses.csv", index=False)
     pd.DataFrame([{"target": t, "round_id": r, "severity": "stress"} for t in LCS for r in ids]).to_csv(h / "config" / "lcs_severity.csv", index=False)
-    write_workbook(root / "ENSA_Chad_crosswalk_2018-2025.xlsx", cw)
+    write_workbook(root / "ENSA_Chad_crosswalk_2018-2025.xlsx", cw, inject)
     write_stata_reports(h / "output" / "stata_checks" / "check_summary.xlsx", cw, n_by_round)
     return h
 
@@ -211,10 +216,10 @@ def write_scan(out: Path) -> None:
                             "Sélectionnez la région", "Sans rapport"], "type": "double"}).to_csv(out / "new_rounds" / "2026-02.csv", index=False)
 
 
-def build(out: Path, keep_inputs: Path | None = None) -> None:
+def build(out: Path, keep_inputs: Path | None = None, inject: str = "") -> None:
     root = keep_inputs or Path(tempfile.mkdtemp(prefix="ensa_demo_"))
     try:
-        h = write_inputs(root)
+        h = write_inputs(root, inject)
         env = {**os.environ, "ENSA_HARMONIZATION": str(h), "ENSA_AGENT_DATA": str(out)}
         subprocess.run([sys.executable, str(REPO / "build_agent_data.py")], check=True, env=env, stdout=subprocess.DEVNULL)
         write_scan(out)

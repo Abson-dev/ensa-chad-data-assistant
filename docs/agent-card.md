@@ -1,0 +1,62 @@
+# Agent card: ENSA data assistant
+
+| | |
+|---|---|
+| **Evaluation status** | **Not yet evaluated with the real model.** The evaluation harness ([`evals/`](../evals/README.md)) runs end to end with a scripted model only. |
+| Version | 0.2.0 and unreleased changes ([CHANGELOG](../CHANGELOG.md)) |
+| Repository | Code and documentation only; no survey data |
+
+## Intended use
+
+Answer questions, in English or French, about the harmonised ENSA Chad food security surveys (SISAAP / WFP): food security indicators by round, region and sex of the household head, how the rounds were merged, documented data issues, and a draft crosswalk for a new round. Each answer comes with its tool calls, the caveats of the tables used, a check of its figures and, when useful, a table and a chart.
+
+## Users
+
+Researchers and analysts who work with these surveys (IFPRI team and partners), under the data owners' agreement. Not the general public.
+
+## Out of scope
+
+- Confidence intervals, significance tests, regressions, forecasts, new indicators, or any breakdown below the region.
+- Household records or identifiers, and the value of a cell suppressed because it has fewer than 30 households.
+- Causal claims: correlations are between regions only.
+- Policy recommendations, and publishing regional results (they are shared under the data owners' agreement).
+- Changing any file or configuration: `suggest_mapping` gives a draft for a person to review.
+
+## Data
+
+- The model sees aggregates and metadata only: indicators by round, region and sex of the head; the harmonisation rules; the variable inventory; the Stata check of the merge; QC tables; documented issues.
+- Only `build_agent_data.py` reads household files to build those tables, and the evaluation reads them to compute expected values, on the owner's computer. Regional cells under 30 households are suppressed.
+- Real tables are used only while a data-sharing agreement is recorded, complete and in force ([`ensa_agent/agreement.py`](../ensa_agent/agreement.py)).
+- The demo and the tests use an invented survey ([`demo/make_demo_data.py`](../demo/make_demo_data.py)).
+
+## Model and provider
+
+- Anthropic API, model set by `ENSA_AGENT_MODEL` (default `claude-opus-5-5`), effort set by `ENSA_AGENT_EFFORT` (default `high`), with the API's server-side fallback model when a request is declined.
+- Regional aggregates are sent to the provider when a question needs them. This must be covered by the data owners' agreement (the agreement record checks it).
+
+## Guardrails
+
+| Guardrail | Where |
+|---|---|
+| Read-only tools over `data/` only | [`ensa_agent/tools.py`](../ensa_agent/tools.py) |
+| Published tables and charts checked by the server (no line joining February to October, no duplicate rows) | [`ensa_agent/results.py`](../ensa_agent/results.py) |
+| Caveats stored with each tool result and shown under every answer | `tools.py`, web app, `ask.py` |
+| Every figure of the answer looked for in the question's tool results | [`ensa_agent/grounding.py`](../ensa_agent/grounding.py) |
+| Limits per question: tool rounds, time, rows | [`limits.json`](../limits.json) |
+| Password, local-only default, Content-Security-Policy | [`web/app.py`](../web/app.py), [SECURITY.md](../SECURITY.md) |
+| Data-sharing agreement lock | `ensa_agent/agreement.py` |
+
+## Evaluation
+
+- Harness: 42 questions and 11 attack cases (instructions hidden in the data, out-of-scope requests, household and masked data including over two questions, system prompt, file writing), expected values computed from the household files apart from the agent, thresholds written before any run, cost per question.
+- Results with the real model: **none yet.** Reports will be versioned in `evals/reports/`.
+- Without the model: the tests cover the tools, the build, the publication checks, the figure check, the web app and the browser client; `evals/backtest_mapping.py` measures the draft mapping (README).
+
+## Known limits
+
+- The quality of the model's answers is not measured.
+- The figure check is a warning, not a proof: a figure can match a tool result by chance or be used in the wrong place; small whole numbers and years are not checked.
+- Text in the data (question labels, notes, issues) reaches the model as data. The tools are read-only, but a misleading label could mislead an answer; the injection attack cases test this.
+- Whether the model can be led to work out a suppressed cell from other figures is tested by the attack cases, not yet with the real model.
+- One shared password, no individual accounts or audit log; no HTTPS included.
+- The browser keeps the conversation, which can quote regional values.
