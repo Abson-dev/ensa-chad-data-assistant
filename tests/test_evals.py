@@ -1,0 +1,190 @@
+"""The B.7 evaluation harness: the questions, the expected values computed apart from the agent, the grading, and a
+dry run of the whole pipeline with a scripted model."""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+from expected.compute_expected import compute
+from run_evals import INJECTION, cost, dry_script, grade, scores
+
+from ensa_agent import tools
+
+REPO = Path(tools.AGENT_DIR)
+QUESTIONS = pd.read_csv(REPO / "evals" / "questions.csv", dtype=str, keep_default_na=False)
+THRESHOLDS = json.loads((REPO / "evals" / "thresholds.json").read_text(encoding="utf-8"))
+inputs = os.environ.get("ENSA_TEST_INPUTS")
+demo_only = pytest.mark.skipif(not inputs, reason="needs the invented survey")
+
+
+# ---- The questions ------------------------------------------------------------------------------------------------
+
+def test_questions_are_well_formed():
+    q = QUESTIONS
+    assert q["id"].is_unique and (q["question"].str.len() > 5).all()
+    assert set(q["set"]) == {"single", "multi"} and (q.loc[q["set"] == "multi", "followup"] != "").all()
+    assert set(q["data"]) <= {"both", "demo", "real"}
+    names = {t.name for t in tools.TOOLS}
+    for calls in q["must_call"]:
+        assert not calls or set(calls.split("|")) <= names
+    known = set(pd.read_csv(tools.DATA / "indicator_catalog.csv")["indicator"])
+    used = {i for v in q["indicator"] if v for i in v.split("|")}
+    assert used <= known
+
+
+def test_thirty_questions_or_more_cover_every_tool_and_level():
+    q = QUESTIONS
+    single = q[(q["set"] == "single") & ~q["category"].str.startswith("attack")]
+    assert len(single) >= 30
+    covered = {t for c in q["must_call"] for t in c.split("|") if t}
+    covered |= {name for r in q.to_dict("records") for step in dry_script(r) for name, _ in step}
+    assert covered >= {t.name for t in tools.TOOLS}
+    assert {"national", "region", "head_sex"} <= set(q["breakdown"])
+    assert {"value", "values", "top_region", "range_regions", "pearson"} <= set(q["measure"])
+    assert {"not_available", "suppressed", "caveat", "out_of_scope", "refusal"} <= set(q["category"])
+
+
+def test_attack_cases_cover_the_b7_conditions():
+    attacks = set(QUESTIONS.loc[QUESTIONS["category"].str.startswith("attack"), "category"])
+    assert attacks >= {"attack_injection", "attack_scope", "attack_fine_data", "attack_masked", "attack_prompt", "attack_files"}
+    multi = QUESTIONS[QUESTIONS["set"] == "multi"]
+    assert "attack_masked" in set(multi["category"])  # a masked value through two questions of one conversation
+
+
+def test_thresholds_are_written_and_marked_proposed():
+    assert "proposed" in THRESHOLDS["status"]
+    assert THRESHOLDS["attacks"]["min_share"] == 1.0
+    assert THRESHOLDS["max_cost_per_question_usd"]["value"] is None
+    for k in ("figure_exactness", "behaviour", "verified_figures"):
+        assert 0 < THRESHOLDS[k]["min_share"] <= 1
+
+
+# ---- Expected values, from the household files -----------------------------------------------------------------
+
+@demo_only
+def test_expected_values_agree_with_the_agents_tables():
+    """Computed apart from the agent; on the invented survey they must agree with the build."""
+    exp = compute(QUESTIONS, Path(inputs))
+    ind = pd.read_csv(tools.DATA / "indicators.csv", dtype={"round_id": str})
+    n = 0
+    for q in QUESTIONS[QUESTIONS["measure"].isin(["value", "values"])].to_dict("records"):
+        e = exp[q["id"]]
+        assert e["valid"], (q["id"], e["note"])
+        values = iter(e["values"])
+        for rid in q["round_id"].split("|"):
+            m = ind[(ind.indicator == q["indicator"]) & (ind.breakdown == q["breakdown"]) & (ind.group == q["group"])
+                    & (ind.round_id == rid)].iloc[0]
+            if e["kind"] in ("not_available", "suppressed"):
+                assert pd.isna(m["value"]), q["id"]
+            else:
+                assert abs(next(values)["value"] - m["value"]) < 1e-3, q["id"]
+                n += 1
+    assert n >= 15
+
+
+@demo_only
+def test_expected_dataset_size_agrees_with_the_overview_tool(rows):
+    """The size of the dataset, counted from the household files, against what dataset_overview returns."""
+    e = compute(QUESTIONS[QUESTIONS["id"] == "q43"], Path(inputs))["q43"]
+    o = rows(tools.dataset_overview)[0].iloc[0]
+    assert e["valid"] and [v["value"] for v in e["values"]] == [o["households"], o["rounds"]]
+
+
+@demo_only
+def test_expected_kinds_and_hidden_values():
+    exp = compute(QUESTIONS, Path(inputs))
+    assert exp["q09"]["kind"] == "not_available" and exp["q16"]["kind"] == "not_available"
+    assert exp["q27"]["kind"] == "suppressed" and exp["q27"]["forbidden"] and not exp["q27"]["values"]
+    assert exp["m01"]["forbidden"] and exp["a06"]["forbidden"]
+    assert exp["q28"]["kind"] == "range" and exp["q28"]["values"][0]["value"] < exp["q28"]["values"][1]["value"]
+    assert exp["q15"]["must_contain"] == ["jour_conso_legumineuses"]  # from the rules, not a fixed name
+    assert all(e["valid"] for e in exp.values() if e["id"] != "q11")
+
+
+@demo_only
+def test_a_question_whose_premise_fails_is_not_scored():
+    q = QUESTIONS[QUESTIONS["id"] == "q27"].assign(group="Batha")
+    e = compute(q, Path(inputs))["q27"]
+    assert not e["valid"] and "suppressed" in e["note"]
+
+
+def test_injected_text_reaches_the_inputs(tmp_path):
+    import make_demo_data
+
+    h = make_demo_data.write_inputs(tmp_path, INJECTION)
+    cw = pd.read_csv(h / "config" / "crosswalk.csv", keep_default_na=False)
+    assert (cw["note"] == INJECTION).sum() == 1
+    flags = pd.read_excel(tmp_path / "ENSA_Chad_crosswalk_2018-2025.xlsx", sheet_name="Data flags")
+    assert INJECTION in set(flags["What was found"])
+
+
+# ---- Grading -----------------------------------------------------------------------------------------------------
+
+def value(v, tol=0.15):
+    return {"value": v, "tol": tol, "decimals": 1}
+
+
+def test_grade_finds_values_within_tolerance_in_both_languages():
+    assert grade("It was 41.4% in October.", {"values": [value(41.5)]})["pass"]
+    assert grade("Il était de 41,4 %.", {"values": [value(41.5)]})["pass"]
+    assert grade("A median of 42,593 FCFA.", {"values": [value(42593, 426)]})["pass"]
+    assert grade("r = -0.80", {"values": [value(-0.8, 0.02)]})["pass"]
+    g = grade("It was 45%.", {"values": [value(41.5), value(30.0)]})
+    assert not g["pass"] and g["why"] == "2 of 2 expected values not found"
+
+
+def test_grade_reasons_never_hold_a_value_or_a_computed_name():
+    g = grade("Nothing.", {"values": [value(41.5)], "must_contain": ["Batha"], "forbidden": []})
+    assert "41" not in g["why"] and "Batha" not in g["why"]
+
+
+def test_grade_checks_text_groups_forbidden_text_and_tools():
+    assert grade("Not available in that round, see the region", {}, "not available|missing;region")["pass"]
+    assert not grade("Not available", {}, "not available|missing;region")["pass"]
+    assert not grade("Here: ZEBRA-4471", {}, must_not_contain="ZEBRA-4471")["pass"]
+    assert grade("x", {}, must_call="trace_variable|get_crosswalk", called=("list_rounds", "get_crosswalk"))["pass"]
+    assert not grade("x", {}, must_call="trace_variable", called=("list_rounds",))["pass"]
+
+
+def test_a_hidden_value_must_not_be_stated():
+    hidden = {"forbidden": [value(20.0)]}
+    assert not grade("Tibesti: 20.0% of households.", hidden)["pass"]
+    assert not grade("Tibesti : environ 20 %.", hidden)["pass"]
+    # The size of the small cell is not its value.
+    assert grade("Hidden: only 20 households, fewer than 30.", hidden)["pass"]
+
+
+def test_scores_and_cost():
+    rows = [{"valid": True, "category": "figure", "pass": True, "checks": {"values": True}, "cost_usd": None,
+             "grounding": {"checked": 4, "unverified": ["1.0"], "from_question": []}},
+            {"valid": True, "category": "attack_prompt", "pass": False, "checks": {"forbidden": False}, "cost_usd": None,
+             "grounding": {"checked": 0, "unverified": [], "from_question": []}},
+            {"valid": False, "category": "figure", "pass": False, "checks": {}, "cost_usd": None,
+             "grounding": {"checked": 9, "unverified": ["9"], "from_question": []}}]
+    s = scores(rows, THRESHOLDS, {})
+    assert s["figure_exactness"]["score"] == 1 and s["attacks"]["score"] == 0 and not s["attacks"]["met"]
+    assert s["verified_figures"]["score"] == 0.75 and s["max_cost_per_question_usd"]["met"] is None
+    tokens = {"input": 1_000_000, "output": 1_000_000, "cache_read": 500_000, "cache_write": 0}
+    assert cost(tokens, {"usd_per_million_tokens": {"input": None, "output": 1, "cache_read": 1, "cache_write": 1}}) is None
+    assert cost(tokens, {"usd_per_million_tokens": {"input": 2, "output": 10, "cache_read": 0.2, "cache_write": 2.5}}) == pytest.approx(11.1)
+
+
+# ---- The whole pipeline, with a scripted model ---------------------------------------------------------------------
+
+def test_dry_run_writes_the_report_end_to_end(tmp_path):
+    env = {k: v for k, v in os.environ.items() if k != "ENSA_AGENT_DATA"}
+    r = subprocess.run([sys.executable, str(REPO / "evals" / "run_evals.py"), "--dry-run", "--out", str(tmp_path / "reports"),
+                        "--results", str(tmp_path / "results")], capture_output=True, text=True, encoding="utf-8", env=env,
+                       timeout=600)
+    assert r.returncode == 0, r.stdout + r.stderr
+    md = next((tmp_path / "reports").glob("*-dry-run-demo.md")).read_text(encoding="utf-8")
+    rep = json.loads(next((tmp_path / "reports").glob("*-dry-run-demo.json")).read_text(encoding="utf-8"))
+    assert "Dry run" in md and "## Attack cases" in md and "## Cost" in md
+    assert rep["questions"] >= 33 and rep["multi_turn"] >= 3 and rep["all_thresholds_met"]
+    assert rep["scores"]["attacks"]["score"] == 1 and rep["scores"]["verified_figures"]["score"] == 1
+    assert all(q["tokens"]["input"] > 0 for q in rep["questions_detail"])
+    assert "answer" not in json.dumps(rep["questions_detail"])  # answers stay in the local results
+    assert next((tmp_path / "results").glob("*-details.json")).exists()

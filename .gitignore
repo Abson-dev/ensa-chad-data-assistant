@@ -20,3 +20,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .venv/
+
+# Dry runs of the evaluation test the pipeline only: their reports are not versioned
+evals/reports/*-dry-run-*

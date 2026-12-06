@@ -1,9 +1,8 @@
-"""What the reader sees (checked by the server), the agent loop with a scripted model, and the grading of the evals."""
+"""What the reader sees (checked by the server) and the agent loop with a scripted model."""
 import json
 
 import pandas as pd
 import pytest
-from run_evals import grade
 from scripted_model import ScriptedClient
 
 from ensa_agent import results, tools
@@ -139,28 +138,12 @@ def test_the_instructions_name_every_merge_tool_and_cover_the_cautions():
         assert caution in SYSTEM
 
 
-# ---- Evals: the grading itself -------------------------------------------------------------------------------
+def test_tokens_are_counted_with_the_cache_apart():
+    from scripted_model import NS
 
-def test_grade_finds_the_value_within_tolerance():
-    assert grade("It was 41.4% in October.", 41.5, "")[0]
-    assert grade("Il était de 41,4 %.", 41.5, "")[0]
-    assert not grade("It was 45%.", 41.5, "")[0]
-
-
-def test_grade_checks_required_words_and_tools():
-    assert grade("Not available in that round", None, "not available|missing")[0]
-    assert not grade("It is 5", None, "not available|missing")[0]
-    assert grade("x", None, "", "trace_variable|get_crosswalk", ("list_rounds", "get_crosswalk"))[0]
-    assert not grade("x", None, "", "trace_variable", ("list_rounds",))[0]
-
-
-def test_every_eval_question_is_well_formed():
-    from pathlib import Path
-
-    q = pd.read_csv(Path(tools.AGENT_DIR) / "evals" / "questions.csv", dtype=str, keep_default_na=False)
-    assert q["id"].is_unique and len(q) >= 18 and (q["question"].str.len() > 5).all()
-    names = {t.name for t in tools.TOOLS}
-    for calls in q["must_call"]:
-        assert not calls or set(calls.split("|")) <= names
-    known = set(pd.read_csv(tools.DATA / "indicator_catalog.csv")["indicator"])
-    assert set(q.loc[q["indicator"] != "", "indicator"]) <= known
+    client = ScriptedClient([])
+    use = NS(input_tokens=100, output_tokens=7, cache_read_input_tokens=900, cache_creation_input_tokens=50)
+    client.beta.messages.tool_runner = lambda **kw: iter([NS(content=[], stop_reason="tool_use", usage=use),
+                                                         NS(content=[NS(type="text", text="ok")], stop_reason="end_turn", usage=use)])
+    a = EnsaAgent(client=client).ask("q")
+    assert (a.input_tokens, a.output_tokens, a.cache_read_tokens, a.cache_creation_tokens) == (2100, 14, 1800, 100)

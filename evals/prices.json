@@ -1,0 +1,11 @@
+{
+  "status": "to fill by the owner: prices of the model used, from the provider's price page, in US dollars per million tokens",
+  "model": "",
+  "source_and_date": "",
+  "usd_per_million_tokens": {
+    "input": null,
+    "output": null,
+    "cache_read": null,
+    "cache_write": null
+  }
+}
