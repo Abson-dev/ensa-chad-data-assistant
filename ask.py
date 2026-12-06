@@ -20,16 +20,26 @@ from ensa_agent import tools  # noqa: E402
 from ensa_agent.agent import MODEL, EnsaAgent  # noqa: E402
 
 
+def found_message(g: dict) -> str:
+    """Say that the figures were found, and how many were not checked (small whole numbers and years)."""
+    found = ("The figure of this answer was found in the tool results" if g["checked"] == 1
+             else f"All {g['checked']} figures of this answer were found in the tool results")
+    skipped = g.get("skipped", 0)
+    return found + (f" ({skipped} not checked: small whole numbers and years)." if skipped else ".")
+
+
 def show(answer, sources: bool) -> None:
     print("\n" + answer.text + "\n")
     g = answer.grounding
+    if g["ok"] and g["checked"]:
+        print(found_message(g))
     if g["unverified"]:
         print("Not found in the tool results, check before use: " + ", ".join(g["unverified"]))
     if g["from_question"]:
         print("From the question or an earlier turn, not checked: " + ", ".join(g["from_question"]))
     if answer.caveats:
         print("Caveats:\n" + "\n".join(f"  - {c}" for c in answer.caveats))
-    if g["unverified"] or g["from_question"] or answer.caveats:
+    if g["checked"] or answer.caveats:
         print()
     if sources and answer.tool_calls:
         print("Sources (tool calls):")

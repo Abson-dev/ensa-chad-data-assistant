@@ -121,8 +121,10 @@
   function grounding(entry) {
     const g = entry.grounding;
     if (!g || !g.checked) return [];
-    if (g.ok) return [el("p", "grounding ok", g.checked === 1 ? "The figure of this answer was found in the tool results."
-      : `All ${g.checked} figures of this answer were found in the tool results.`)];
+    // Small whole numbers and years are not checked: say how many, so "all found" does not overstate the check.
+    const skipped = g.skipped ? ` (${g.skipped} not checked: small whole numbers and years).` : ".";
+    if (g.ok) return [el("p", "grounding ok", (g.checked === 1 ? "The figure of this answer was found in the tool results"
+      : `All ${g.checked} figures of this answer were found in the tool results`) + skipped)];
     const out = [];
     if (g.unverified && g.unverified.length) {
       const p = el("p", "grounding warn", `Not found in the tool results, check before use: ${g.unverified.join(", ")}.`);
