@@ -1,0 +1,13 @@
+{
+  "reference": "Agreement number or title, as written on the signed document",
+  "data_owner": "Institution of the data owner and role of the signatory",
+  "signed_on": "YYYY-MM-DD",
+  "expires_on": "YYYY-MM-DD",
+  "scope": "Datasets, rounds and uses covered",
+  "signed_copy_sha256": "",
+  "signed_copy_path": "",
+  "covers_sending_aggregates_to_model_provider": false,
+  "provider_does_not_train_on_data": false,
+  "authorised_roles": [],
+  "exclusions": ""
+}

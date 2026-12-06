@@ -8,6 +8,9 @@ tools read data/ only, so no household record is ever sent to the API.
 
 Run after the pipeline (set ENSA_HARMONIZATION if that repository is not in ../harmonization):
     python build_agent_data.py
+    python build_agent_data.py --purge     # delete the real tables, for example when the agreement ends
+
+Building from real data needs a valid data-sharing agreement in agreement.local.json (see ensa_agent/agreement.py).
 """
 from __future__ import annotations
 
@@ -25,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 # The harmonisation repository, with its outputs; by default a folder next to this one.
 ROOT = Path(os.environ.get("ENSA_HARMONIZATION", HERE.parent / "harmonization")).resolve()
 sys.path.insert(0, str(HERE))
+from ensa_agent import agreement  # noqa: E402
 from ensa_agent.indicators import INDICATORS, weighted_median  # noqa: E402
 
 OUT = ROOT / "output"
@@ -124,6 +128,14 @@ def merge_metadata() -> dict:
 
 
 def main() -> None:
+    if "--purge" in sys.argv:
+        raise SystemExit(f"{DATA} holds synthetic tables: nothing to purge." if agreement.is_synthetic(DATA)
+                         else f"Deleted {agreement.purge(DATA)} entries of real tables in {DATA}.")
+    if not (ROOT / "SYNTHETIC").exists():
+        try:
+            agreement.check_agreement()
+        except agreement.AgreementError as e:
+            raise SystemExit(str(e)) from None
     (DATA / "qc").mkdir(parents=True, exist_ok=True)
     (DATA / "new_rounds").mkdir(exist_ok=True)
     if "--metadata-only" in sys.argv:

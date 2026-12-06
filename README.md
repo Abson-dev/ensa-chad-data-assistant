@@ -111,13 +111,14 @@ This needs the original files and the data owners' agreement.
    ```powershell
    setx ANTHROPIC_API_KEY "sk-ant-..."     # Windows, then open a new terminal
    ```
-3. **Harmonised files.** Clone the [harmonisation repository](https://github.com/Abson-dev/ensa-chad-harmonization) next to this folder as `harmonization/`, or set `ENSA_HARMONIZATION` to its path. Run its pipeline, then its Stata check.
-4. **Tables** (about 1.5 minutes):
+3. **Agreement record.** Real tables are built and read only while the data-sharing agreement is recorded on this computer, complete and in force. Copy `agreement.local.example.json` to `agreement.local.json` (ignored by Git) and fill it in: the agreement's reference, the data owner, dates, scope, authorised roles, and the SHA-256 of the signed document (`certutil -hashfile signed.pdf SHA256` on Windows), optionally with `signed_copy_path` so the copy is checked too. The build, the tools and the web app refuse real tables without it. When the agreement ends, delete the real tables with `python build_agent_data.py --purge`, and clear the browser's chat history.
+4. **Harmonised files.** Clone the [harmonisation repository](https://github.com/Abson-dev/ensa-chad-harmonization) next to this folder as `harmonization/`, or set `ENSA_HARMONIZATION` to its path. Run its pipeline, then its Stata check.
+5. **Tables** (about 1.5 minutes):
    ```bash
    python build_agent_data.py
    python build_agent_data.py --metadata-only     # only the merge tables, after a new Stata run
    ```
-5. **Start**: `run_web.bat`, or `python web/app.py` with `ENSA_AGENT_ALLOW_UNLOCKED=true`.
+6. **Start**: `run_web.bat`, or `python web/app.py` with `ENSA_AGENT_ALLOW_UNLOCKED=true`.
 
 On a server, always set a password, and put HTTPS in front of it: `APP_PASSWORD=... HOST=0.0.0.0 python web/app.py`.
 
@@ -130,6 +131,7 @@ On a server, always set a password, and put HTTPS in front of it: `APP_PASSWORD=
 | `ENSA_AGENT_MODEL` | `claude-opus-5-5` | Model |
 | `ENSA_AGENT_EFFORT` | `high` | `low` to `max`; `medium` costs less and is often enough for look-ups |
 | `ENSA_AGENT_DATA` | `data/` | Folder of the tables |
+| `ENSA_AGREEMENT` | `agreement.local.json` | The data-sharing agreement record that real tables need |
 | `ENSA_HARMONIZATION` | `../harmonization` | The harmonisation repository |
 
 Each question takes a few tool calls, and the instructions and tool definitions are cached between questions. `ask.py` prints the tokens used; see the [current prices](https://www.anthropic.com/pricing).

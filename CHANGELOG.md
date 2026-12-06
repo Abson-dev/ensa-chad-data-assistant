@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Added:** a data-sharing agreement lock (`ensa_agent/agreement.py`). Real tables are built, read by the tools and served by the web app only while `agreement.local.json` records a complete agreement in force, with the SHA-256 of the signed document; `build_agent_data.py --purge` deletes them when it ends. Synthetic tables need nothing. **Breaking for real-data users:** create `agreement.local.json` from the example before the next run.
 - **Fixed:** the new-round id of `search_variables` and `suggest_mapping` comes from the model and was turned into a file path unchecked; it is now looked up among the scans in `data/new_rounds/`, so it cannot name a file elsewhere.
 
 ## 0.2.0 (2026-11-04)
