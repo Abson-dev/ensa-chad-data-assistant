@@ -148,7 +148,7 @@ def test_a_refusal_is_not_checked():
     from scripted_model import NS, usage
 
     c = ScriptedClient([])
-    c.beta.messages.tool_runner = lambda **kw: iter([NS(content=[], stop_reason="refusal", usage=usage())])
+    c.replies = [NS(content=[], stop_reason="refusal", usage=usage())]
     assert EnsaAgent(client=c).ask("q").grounding["checked"] == 0
 
 

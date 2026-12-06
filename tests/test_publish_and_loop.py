@@ -102,28 +102,28 @@ def test_the_request_uses_the_limits_and_the_cached_prompt():
     agent = scripted([])
     agent.ask("q")
     kw = agent.client.calls[0]
-    assert kw["max_iterations"] == tools.LIMITS["max_tool_rounds"]
+    assert agent.max_iterations == tools.LIMITS["max_tool_rounds"]
     assert kw["system"][0]["cache_control"] == {"type": "ephemeral"}
-    assert {t.name for t in kw["tools"]} == {t.name for t in tools.TOOLS}
+    assert {t["name"] for t in kw["tools"]} == {t.name for t in tools.TOOLS}
+    assert kw["output_config"] == {"effort": "high"} and kw["fallbacks"] == "default" and kw["max_tokens"] == 16000
 
 
 def test_a_refusal_is_reported():
     client = ScriptedClient([])
     from scripted_model import NS, usage
 
-    client.tool_runner = lambda **kw: iter([NS(content=[], stop_reason="refusal", usage=usage())])
-    client.beta.messages.tool_runner = client.tool_runner
+    client.replies = [NS(content=[], stop_reason="refusal", usage=usage())]
     a = EnsaAgent(client=client).ask("q")
     assert a.refused and "declined" in a.text
 
 
 def test_running_out_of_rounds_says_so():
     client = ScriptedClient([])
-    from scripted_model import NS, usage
 
-    client.tool_runner = lambda **kw: iter([NS(content=[], stop_reason="tool_use", usage=usage())])
-    client.beta.messages.tool_runner = client.tool_runner
-    assert "limit for one question" in EnsaAgent(client=client).ask("q").text
+    client.script = [[("list_rounds", {})]] * (tools.LIMITS["max_tool_rounds"] + 3)
+    agent = EnsaAgent(client=client)
+    assert "limit for one question" in agent.ask("q").text
+    assert len(client.calls) == tools.LIMITS["max_tool_rounds"]  # at most max_tool_rounds model calls
 
 
 def test_tool_events_reach_the_listener():

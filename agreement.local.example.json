@@ -8,6 +8,8 @@
   "signed_copy_path": "",
   "covers_sending_aggregates_to_model_provider": false,
   "provider_does_not_train_on_data": false,
+  "allowed_model_providers": ["anthropic"],
+  "allowed_model_hosts": [],
   "authorised_roles": [],
   "exclusions": ""
 }

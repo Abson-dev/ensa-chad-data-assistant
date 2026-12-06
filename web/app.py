@@ -48,7 +48,7 @@ class Unlock(BaseModel):
 def check_startup(host: str, password: str, allow_unlocked: bool) -> None:
     """A reachable server never runs without a password, nor on real tables without a valid agreement."""
     try:
-        agreement.require(tools.DATA)
+        agreement.require_for_model(tools.DATA)
     except agreement.AgreementError as e:
         raise SystemExit(str(e)) from None
     if not password and not (allow_unlocked and host in LOOPBACK):

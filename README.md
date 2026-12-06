@@ -69,7 +69,7 @@ The model chooses which tools to call and which columns and chart type to show. 
 | **Each question is bounded** | 12 tool rounds, 180 seconds and 500 rows, in [`limits.json`](limits.json). |
 | **Access is controlled** | The app listens on this computer only by default and refuses to start on a reachable host without a password. |
 
-**Regional aggregates are sent to the Anthropic API when a question needs them. Agree this use with the data owners before sharing the assistant.** Chat history stays in the user's browser, and can quote regional values.
+**Regional aggregates are sent to the model provider (the Anthropic API by default) when a question needs them. Agree this use with the data owners before sharing the assistant.** A local model keeps them on premises: see [Model provider](#model-provider). Chat history stays in the user's browser, and can quote regional values.
 
 ## Three ways to use it
 
@@ -112,7 +112,7 @@ This needs the original files and the data owners' agreement.
    ```powershell
    setx ANTHROPIC_API_KEY "sk-ant-..."     # Windows, then open a new terminal
    ```
-3. **Agreement record.** Real tables are built and read only while the data-sharing agreement is recorded on this computer, complete and in force. Copy `agreement.local.example.json` to `agreement.local.json` (ignored by Git) and fill it in: the agreement's reference, the data owner, dates, scope, authorised roles, and the SHA-256 of the signed document (`certutil -hashfile signed.pdf SHA256` on Windows), optionally with `signed_copy_path` so the copy is checked too. The build, the tools and the web app refuse real tables without it. When the agreement ends, delete the real tables with `python build_agent_data.py --purge`, and clear the browser's chat history.
+3. **Agreement record.** Real tables are built and read only while the data-sharing agreement is recorded on this computer, complete and in force. Copy `agreement.local.example.json` to `agreement.local.json` (ignored by Git) and fill it in: the agreement's reference, the data owner, dates, scope, authorised roles, the model providers it allows (`allowed_model_providers`: `anthropic` or `local`, and `allowed_model_hosts` for a server on your network), and the SHA-256 of the signed document (`certutil -hashfile signed.pdf SHA256` on Windows), optionally with `signed_copy_path` so the copy is checked too. The build, the tools and the web app refuse real tables without it. When the agreement ends, delete the real tables with `python build_agent_data.py --purge`, and clear the browser's chat history.
 4. **Harmonised files.** Clone the [harmonisation repository](https://github.com/Abson-dev/ensa-chad-harmonization) next to this folder as `harmonization/`, or set `ENSA_HARMONIZATION` to its path. Run its pipeline, then its Stata check.
 5. **Tables** (about 1.5 minutes):
    ```bash
@@ -129,13 +129,27 @@ On a server, always set a password, and put HTTPS in front of it: `APP_PASSWORD=
 | `APP_PASSWORD` | none | Password of the web app |
 | `ENSA_AGENT_ALLOW_UNLOCKED` | `false` | No password, on this computer only |
 | `HOST`, `PORT` | `127.0.0.1`, `8010` | Where the web app listens |
-| `ENSA_AGENT_MODEL` | `claude-opus-5-5` | Model |
-| `ENSA_AGENT_EFFORT` | `high` | `low` to `max`; `medium` costs less and is often enough for look-ups |
+| `ENSA_AGENT_PROVIDER` | `anthropic` | `anthropic`, or `openai_compatible` for a local or other Chat Completions server |
+| `ENSA_AGENT_MODEL` | `claude-opus-5-5` | Model; required with `openai_compatible` |
+| `ENSA_AGENT_BASE_URL` | the provider's | API address; required with `openai_compatible` |
+| `ENSA_AGENT_API_KEY_VAR` | `ANTHROPIC_API_KEY` | Name of the variable holding the API key (`ENSA_AGENT_API_KEY` with `openai_compatible`) |
+| `ENSA_AGENT_TIMEOUT` | 180 | Seconds for one model call |
+| `ENSA_AGENT_EFFORT` | `high` | Anthropic only: `low` to `max`; `medium` costs less and is often enough for look-ups |
 | `ENSA_AGENT_DATA` | `data/` | Folder of the tables |
 | `ENSA_AGREEMENT` | `agreement.local.json` | The data-sharing agreement record that real tables need |
 | `ENSA_HARMONIZATION` | `../harmonization` | The harmonisation repository |
 
 Each question takes a few tool calls, and the instructions and tool definitions are cached between questions. `ask.py` prints the tokens used; see the [current prices](https://www.anthropic.com/pricing).
+
+## Model provider
+
+The agent reaches the model through a small provider layer ([`ensa_agent/llm.py`](ensa_agent/llm.py)), so the provider can change without touching the agent. Anthropic is the default and behaves as before. `openai_compatible` sends the same instructions and tools to any server that speaks the Chat Completions API with tools, such as Ollama, the llama.cpp server or vLLM on your own computer:
+
+```bash
+ENSA_AGENT_PROVIDER=openai_compatible ENSA_AGENT_BASE_URL=http://localhost:8080/v1 ENSA_AGENT_MODEL=<model name> python web/app.py
+```
+
+The tool loop, its limits, the caveats, the figure check and the publication rules are the same for both. With real tables, the agreement record must allow the provider: `anthropic`, or `local` for a server on this computer or on a host listed in `allowed_model_hosts`; otherwise the agent and the web app refuse to start. **No local model has been tested yet**: answer quality with one is unknown until the evals are run with it. [docs/partner-install.md](docs/partner-install.md) describes a full on-premises installation.
 
 ## Mapping a new round
 
@@ -195,6 +209,7 @@ Only the evals say how good the model's answers are. A full run makes paid API c
 │   ├── tools.py           the read-only tools
 │   ├── results.py         checks what is published
 │   ├── system_prompt.md   the instructions: methods, caveats, merge rules, answer style
+│   ├── llm.py             model providers: Anthropic, OpenAI-compatible
 │   └── agent.py           tool loop, history, token counts
 ├── web/                   FastAPI server and browser client (Vega served locally)
 ├── skill/                 the same tools as a skill for any assistant
