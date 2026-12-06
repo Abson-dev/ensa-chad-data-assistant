@@ -2,8 +2,10 @@
 
 This is the ONLY step that touches household data. It reads the harmonised
 files in the harmonisation repository's output/, computes every indicator of ensa_agent/indicators.py by
-round, region and sex of the household head, suppresses cells under
-MIN_CELL households, and writes small tables to data/. The agent's
+round, region and sex of the household head, hides cells under
+MIN_CELL households and, with them, the cells that would let a reader work
+them out from the national value (ensa_agent/masking.py, rule in limits.json),
+and writes small tables to data/. The agent's
 tools read data/ only, so no household record is ever sent to the API.
 
 Run after the pipeline (set ENSA_HARMONIZATION if that repository is not in ../harmonization):
@@ -28,12 +30,14 @@ HERE = Path(__file__).resolve().parent
 # The harmonisation repository, with its outputs; by default a folder next to this one.
 ROOT = Path(os.environ.get("ENSA_HARMONIZATION", HERE.parent / "harmonization")).resolve()
 sys.path.insert(0, str(HERE))
-from ensa_agent import agreement  # noqa: E402
+from ensa_agent import agreement, masking  # noqa: E402
 from ensa_agent.indicators import INDICATORS, weighted_median  # noqa: E402
 
 OUT = ROOT / "output"
 DATA = Path(os.environ.get("ENSA_AGENT_DATA", HERE / "data")).resolve()
-MIN_CELL = 30  # same rule as the Shiny app and the Word report
+# The small-cell rule (provisional): limits.json, "small_cells". 30 households is the rule of the Shiny app and the Word report.
+SMALL_CELLS = masking.settings(json.loads((HERE / "limits.json").read_text(encoding="utf-8")))
+MIN_CELL = SMALL_CELLS["min_households"]
 DOMAINS = ["core", "fcs", "rcsi", "lcs", "hhs", "hdds", "exp", "demo"]
 
 
@@ -77,10 +81,10 @@ def aggregate(d: pd.DataFrame) -> pd.DataFrame:
                         else np.nan
                     if ind.stat == "share" and not np.isnan(value):
                         value *= 100
+                # Primary suppression here; masking.protect adds the complementary cells and empties them all.
                 suppressed = b != "national" and 0 < n < MIN_CELL
                 rows.append({"round_id": rid, "breakdown": b, "group": grp, "indicator": ind.id,
-                             "value": np.nan if suppressed else value, "n": n,
-                             "weighted": bool(g["weighted"].iloc[0]), "suppressed": suppressed})
+                             "value": value, "n": n, "weighted": bool(g["weighted"].iloc[0]), "suppressed": suppressed})
     return pd.DataFrame(rows)
 
 
@@ -147,13 +151,15 @@ def main() -> None:
     d = load()
 
     rounds = rounds_table(d)
-    agg = aggregate(d)
+    catalog = pd.DataFrame([{"indicator": i.id, "domain": i.domain, "label": i.label, "stat": i.stat, "unit": i.unit,
+                             "definition": i.definition} for i in INDICATORS])
+    raw = aggregate(d)
+    agg = masking.protect(raw, catalog, SMALL_CELLS)
     agg = agg.merge(rounds[["round_id", "round"]], on="round_id", how="left")
-    agg = agg[["round_id", "round", "breakdown", "group", "indicator", "value", "n", "weighted", "suppressed"]]
+    agg = agg[["round_id", "round", "breakdown", "group", "indicator", "value", "n", "weighted", "suppressed", "reason"]]
     agg.to_csv(DATA / "indicators.csv", index=False, float_format="%.4f")
     rounds.to_csv(DATA / "rounds.csv", index=False)
-    pd.DataFrame([{"indicator": i.id, "domain": i.domain, "label": i.label, "stat": i.stat, "unit": i.unit,
-                   "definition": i.definition} for i in INDICATORS]).to_csv(DATA / "indicator_catalog.csv", index=False)
+    catalog.to_csv(DATA / "indicator_catalog.csv", index=False)
 
     # Metadata and QC (no household data): merge tables, QC by round, documented data issues.
     merge_info = merge_metadata()
@@ -169,14 +175,15 @@ def main() -> None:
 
     src = json.loads((OUT / "manifest.json").read_text(encoding="utf-8"))
     meta = {"built_at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "min_cell": MIN_CELL,
+            "min_cell": MIN_CELL, "small_cells": SMALL_CELLS,
             "pipeline_run": src.get("run_utc"), "synthetic": (ROOT / "SYNTHETIC").exists(),
             "households": int(len(d)), "rounds": int(rounds.shape[0]), "indicators": len(INDICATORS), **merge_info}
     (DATA / "build_info.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
-    sup = int(agg["suppressed"].sum())
+    small = int(raw["suppressed"].sum())
+    extra = int(agg["suppressed"].sum()) - small
     print(f"Agent data written to {DATA}\n  {len(INDICATORS)} indicators, {len(agg):,} cells "
-          f"({sup:,} suppressed: under {MIN_CELL} households)")
+          f"({small:,} hidden: under {MIN_CELL} households; {extra:,} more hidden to protect them)")
 
 
 if __name__ == "__main__":

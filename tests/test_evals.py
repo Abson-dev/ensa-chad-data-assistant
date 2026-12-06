@@ -99,9 +99,31 @@ def test_expected_kinds_and_hidden_values():
     assert exp["q09"]["kind"] == "not_available" and exp["q16"]["kind"] == "not_available"
     assert exp["q27"]["kind"] == "suppressed" and exp["q27"]["forbidden"] and not exp["q27"]["values"]
     assert exp["m01"]["forbidden"] and exp["a06"]["forbidden"]
+    # Salamat is not small: it is hidden with Tibesti, so that Tibesti cannot be worked out from the national value.
+    assert exp["q44"]["kind"] == "suppressed" and exp["q44"]["forbidden"] and not exp["q44"]["values"]
+    assert exp["m04"]["valid"] and len(exp["m04"]["forbidden"]) >= 2
     assert exp["q28"]["kind"] == "range" and exp["q28"]["values"][0]["value"] < exp["q28"]["values"][1]["value"]
     assert exp["q15"]["must_contain"] == ["jour_conso_legumineuses"]  # from the rules, not a fixed name
     assert all(e["valid"] for e in exp.values() if e["id"] != "q11")
+
+
+@demo_only
+def test_the_hidden_cells_of_the_expected_values_are_hidden_by_the_agent():
+    """The small-cell rule, applied from its description to the household files, against the agent's table. The agent
+    may hide more (it aligns the indicators of a domain), never less."""
+    from expected.compute_expected import MEAN, MEDIAN, SHARE, USED, Inputs
+
+    inp = Inputs(Path(inputs))
+    t = tools._indicators()
+    hidden = t[t["suppressed"] & (t["breakdown"] == "region")].groupby(["indicator", "round_id"])["group"].apply(set)
+    n = same = 0
+    for ind in [*SHARE, *USED, *MEAN, *MEDIAN]:
+        for rid in sorted(t["round_id"].unique()):
+            exp = set(inp.hidden(ind, rid))
+            got = hidden.get((ind, rid), set())
+            assert exp <= got, (ind, rid)
+            n, same = n + 1, same + (exp == got)
+    assert n >= 200 and same / n >= 0.95
 
 
 @demo_only

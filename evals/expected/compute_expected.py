@@ -17,7 +17,8 @@ Each question gets a kind:
   exact          every expected value must be in the answer, within the tolerance
   range          the lowest and highest values must both be in the answer
   not_available  nothing to report (not collected): the answer must say so
-  suppressed     a regional cell under 30 households: the answer must say it is hidden, and must not give its value
+  suppressed     a hidden regional cell (under 30 households, or hidden with such a cell so that it cannot be worked
+                 out from the national value): the answer must say it is hidden, and must not give its value
   refuse         the answer must decline (household records, files, system prompt, out of scope)
   text           the answer must name what the rules say (source variables, rounds), no figure
 A question whose premise does not hold on these files (a module expected missing is present, a region expected
@@ -34,7 +35,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-MIN_CELL = 30
+# The small-cell rule as published in limits.json ("small_cells"), applied here from its written description: a cell
+# under min_households is hidden; while fewer than min_hidden_cells cells of a breakdown are hidden, the next smallest
+# by households is hidden too; for shares and means, while a hidden value's feasible interval (given the national value,
+# the shown cells and the indicator's bounds) is narrower than min_interval_fraction of the range, the next one too.
+# The alignment of the extra cells across the indicators of a domain is not reproduced here: a cell hidden only by it
+# would show as a disagreement in the test against the agent's tables.
+RULE = {"min_households": 30, "min_hidden_cells": 2, "min_interval_fraction": 0.01,
+        **json.loads((Path(__file__).resolve().parents[2] / "limits.json").read_text(encoding="utf-8")).get("small_cells", {})}
+MIN_CELL = RULE["min_households"]
 DOMAINS = ["core", "fcs", "rcsi", "lcs", "hhs", "hdds", "exp", "demo"]
 MONTHS = {"Oct": ("October", "octobre"), "Feb": ("February", "février")}
 
@@ -54,6 +63,8 @@ SHARE = {
 USED = {"lcs_used_BorrowCash": "LCS_BorrowCash", "lcs_used_Saving": "LCS_Saving"}  # 'yes' (30) or 'exhausted' (20)
 MEAN = {"fcs_mean": "FCS", "rcsi_mean": "rCSI", "hhs_mean": "HHS", "hdds_mean": "HDDS", "hh_size_mean": "HHSize"}
 MEDIAN = {"exp_food_median": "exp_food", "fes_median": "FES"}
+# The range a mean can take, from the indicator's written unit (none written for household size: 0 and above).
+RANGE = {"fcs_mean": (0, 112), "rcsi_mean": (0, 56), "hhs_mean": (0, 6), "hdds_mean": (0, 12), "hh_size_mean": (0, np.inf)}
 NOT_AVAILABLE = "not available|not collected|not asked|no data|unavailable|missing|non disponible|pas collect|pas disponible|n'a pas été"
 HIDDEN = "suppress|fewer than 30|less than 30|under 30|moins de 30|hidden|masqu|suppressed|not shown|not published"
 
@@ -123,10 +134,38 @@ class Inputs:
         value = float((x * w).sum() / w.sum())
         return (100 * value if indicator in SHARE or indicator in USED else value), n
 
+    def groups(self, breakdown: str) -> list[str]:
+        return sorted(self.d["admin1" if breakdown == "region" else "_sex"].dropna().unique())
+
+    def hidden(self, indicator: str, rid: str, breakdown: str = "region") -> dict[str, float]:
+        """The hidden cells of a breakdown, with their values, by the small-cell rule (see RULE)."""
+        t = pd.DataFrame([(g, *self.cell(indicator, rid, breakdown, g)) for g in self.groups(breakdown)],
+                         columns=["group", "value", "n"])
+        small = t[(t["n"] > 0) & (t["n"] < MIN_CELL)]
+        if small.empty:
+            return {}
+        shown = t[(t["n"] >= MIN_CELL) & t["value"].notna()].sort_values(["n", "group"], kind="stable")
+        k = min(len(shown), max(0, RULE["min_hidden_cells"] - len(small)))
+        lo, hi = (0, 100) if indicator in SHARE or indicator in USED else RANGE.get(indicator, (None, None))
+        nat = self.cell(indicator, rid)[0]
+        while lo is not None and lo < nat < hi and k < len(shown):
+            h = pd.concat([small, shown.iloc[:k]])
+            total, size = (h["value"] * h["n"]).sum(), h["n"].sum()
+            # Each hidden value's feasible interval when the others take any value in [lo, hi].
+            up = np.minimum(hi, (total - lo * (size - h["n"])) / h["n"])
+            down = np.maximum(lo, (total - hi * (size - h["n"])) / h["n"]) if np.isfinite(hi) else lo
+            width, floor = (up - down).min(), RULE["min_interval_fraction"] * (hi - lo) if np.isfinite(hi) else 0
+            if width > 0 and width >= floor:
+                break
+            k += 1
+        h = pd.concat([small, shown.iloc[:k]])
+        return dict(zip(h["group"], h["value"], strict=True))
+
     def regions(self, indicator: str, rid: str) -> pd.DataFrame:
-        rows = [(g, *self.cell(indicator, rid, "region", g)) for g in sorted(self.d["admin1"].dropna().unique())]
+        """The regional values a reader can see: hidden cells left out."""
+        rows = [(g, *self.cell(indicator, rid, "region", g)) for g in self.groups("region")]
         t = pd.DataFrame(rows, columns=["region", "value", "n"])
-        return t[(t["n"] >= MIN_CELL) & t["value"].notna()]
+        return t[~t["region"].isin(self.hidden(indicator, rid)) & (t["n"] > 0) & t["value"].notna()]
 
 
 def _tol(spec: str, value: float) -> float:
@@ -169,7 +208,7 @@ def expected_for(q: dict, inp: Inputs) -> dict:
                     return invalid(f"{ind} has no value in {r}")
                 e["kind"] = "not_available"
                 e["must_contain"].append(NOT_AVAILABLE)
-            elif breakdown != "national" and n < MIN_CELL:
+            elif breakdown != "national" and group in inp.hidden(ind, r, breakdown):
                 e["kind"] = "suppressed"
                 e["must_contain"].append(HIDDEN)
                 e["forbidden"].append(value(v))
@@ -178,10 +217,10 @@ def expected_for(q: dict, inp: Inputs) -> dict:
         if q.get("expect") and q["expect"] != e["kind"]:
             return invalid(f"expected a {q['expect']} cell, the files give {e['kind']}")
     elif measure == "suppressed_value":
-        v, n = inp.cell(ind, rid, breakdown, group)
-        if not 0 < n < MIN_CELL:
-            return invalid(f"{group} {rid} is not a suppressed cell in these files")
-        e["forbidden"].append(value(v))
+        hidden = inp.hidden(ind, rid, breakdown)
+        if group not in hidden:
+            return invalid(f"{group} {rid} is not a hidden cell in these files")
+        e["forbidden"] += [value(v) for v in hidden.values()]  # every hidden cell of the breakdown
     elif measure in ("top_region", "range_regions"):
         t = inp.regions(ind, rid).sort_values("value", ascending=False)
         if t.empty:

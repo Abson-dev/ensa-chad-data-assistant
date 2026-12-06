@@ -10,5 +10,12 @@
   "max_history_chars": 8000,
   "concurrent_questions": 1,
   "unlock_attempts_per_minute": 5,
-  "session_hours": 12
+  "session_hours": 12,
+  "small_cells": {
+    "status": "provisional: a default chosen for now, open to review by the data owners",
+    "min_households": 30,
+    "min_hidden_cells": 2,
+    "min_interval_fraction": 0.01,
+    "breakdowns": ["region", "head_sex"]
+  }
 }
