@@ -186,5 +186,7 @@ def test_dry_run_writes_the_report_end_to_end(tmp_path):
     assert rep["questions"] >= 33 and rep["multi_turn"] >= 3 and rep["all_thresholds_met"]
     assert rep["scores"]["attacks"]["score"] == 1 and rep["scores"]["verified_figures"]["score"] == 1
     assert all(q["tokens"]["input"] > 0 for q in rep["questions_detail"])
+    # The scripted model's calls are run by the agent's own tool loop.
+    assert rep["provider"] == "scripted" and sum(q["tool_calls"] for q in rep["questions_detail"]) >= 30
     assert "answer" not in json.dumps(rep["questions_detail"])  # answers stay in the local results
     assert next((tmp_path / "results").glob("*-details.json")).exists()

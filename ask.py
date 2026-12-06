@@ -4,7 +4,8 @@
     python ask.py            # interactive: type questions, 'reset' to start over, 'quit' to leave
 
 Options: --sources prints the tool calls behind each answer.
-Needs an Anthropic API key (ANTHROPIC_API_KEY) or a profile from `ant auth login`.
+Needs an Anthropic API key (ANTHROPIC_API_KEY) or a profile from `ant auth login`, or another model provider set
+with ENSA_AGENT_PROVIDER (see README.md).
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import anthropic  # noqa: E402
 
-from ensa_agent import tools  # noqa: E402
+from ensa_agent import agreement, llm, tools  # noqa: E402
 from ensa_agent.agent import MODEL, EnsaAgent  # noqa: E402
 
 
@@ -65,6 +66,9 @@ def main() -> int:
     except anthropic.AnthropicError as e:
         print(f"Could not create the API client: {e}\nSet ANTHROPIC_API_KEY or run `ant auth login`.")
         return 1
+    except (llm.ProviderError, agreement.AgreementError) as e:
+        print(e)
+        return 1
 
     def run(q: str) -> None:
         try:
@@ -77,6 +81,8 @@ def main() -> int:
             print("Network error: check the internet connection.")
         except anthropic.APIStatusError as e:
             print(f"API error {e.status_code}: {e.message}")
+        except llm.ProviderError as e:
+            print(e)
         except TypeError as e:
             if "authentication" not in str(e):
                 raise

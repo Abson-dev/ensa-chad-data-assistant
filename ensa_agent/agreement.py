@@ -7,6 +7,11 @@ ENSA_AGREEMENT. It names the signed document by its SHA-256, so anyone holding t
 check which agreement covers the data. Synthetic or demo tables never need an agreement.
 
 When the agreement ends, the real tables must go: `python build_agent_data.py --purge` deletes them.
+
+Before the agent sends real aggregates to a model, the agreement must also allow the configured provider
+(require_for_model): `allowed_model_providers` lists "anthropic" and/or "local". A local provider is an
+openai_compatible server on this computer (localhost) or on a host listed in `allowed_model_hosts`; an Anthropic
+proxy set with ENSA_AGENT_BASE_URL must be listed there too.
 """
 from __future__ import annotations
 
@@ -83,6 +88,39 @@ def require(data: Path) -> None:
     """Stop unless the tables in data are synthetic or covered by a valid agreement."""
     if not is_synthetic(data):
         check_agreement()
+
+
+def check_provider(a: dict, cfg=None) -> None:
+    """Stop unless the agreement allows the model provider of cfg (by default, of the environment)."""
+    from . import llm
+
+    def refuse(why: str) -> AgreementError:
+        return AgreementError(f"Refused: real data with a model provider the agreement does not allow ({why}). See {EXAMPLE}.")
+
+    try:
+        cfg = cfg or llm.settings()
+    except llm.ProviderError as e:
+        raise refuse(str(e)) from None
+    allowed = {str(p).strip().lower() for p in a.get("allowed_model_providers") or [] if str(p).strip()}
+    hosts = [str(h).strip().lower() for h in a.get("allowed_model_hosts") or []]
+    if not allowed:
+        raise refuse('allowed_model_providers is empty: list "anthropic" or "local"')
+    if cfg.provider == "anthropic":
+        if "anthropic" not in allowed:
+            raise refuse("anthropic is not in allowed_model_providers")
+        if cfg.host != llm.ANTHROPIC_HOST and cfg.host not in hosts:
+            raise refuse(f"the model calls would go to {cfg.host or 'an unknown host'}, which allowed_model_hosts does not list")
+        return
+    if not llm.is_local(cfg, hosts):
+        raise refuse(f"{cfg.host or 'the base URL'} is neither this computer nor a host listed in allowed_model_hosts")
+    if "local" not in allowed:
+        raise refuse("local is not in allowed_model_providers")
+
+
+def require_for_model(data: Path, cfg=None) -> None:
+    """Stop unless the tables in data are synthetic, or covered by a valid agreement that allows the model provider."""
+    if not is_synthetic(data):
+        check_provider(check_agreement(), cfg)
 
 
 def purge(data: Path) -> int:

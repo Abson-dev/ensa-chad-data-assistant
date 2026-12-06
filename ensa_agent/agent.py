@@ -1,4 +1,9 @@
-"""The ENSA data assistant: Claude with read-only tools over the aggregate and metadata tables."""
+"""The ENSA data assistant: a model with read-only tools over the aggregate and metadata tables.
+
+The tool loop is explicit: ask the model, run the tools it calls, send back their results, until it answers, with
+at most max_tool_rounds model calls and the time allowed for a question (limits.json). The model is reached through
+a provider (llm.py): Anthropic by default, or an OpenAI-compatible server such as a local model.
+"""
 from __future__ import annotations
 
 import os
@@ -7,13 +12,15 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import anthropic
+from . import agreement, grounding, llm, results, tools
 
-from . import grounding, results, tools
-
-MODEL = os.environ.get("ENSA_AGENT_MODEL", "claude-opus-5-5")
+try:
+    MODEL = llm.settings().model
+except llm.ProviderError:
+    MODEL = os.environ.get("ENSA_AGENT_MODEL", "")
 EFFORT = os.environ.get("ENSA_AGENT_EFFORT", "high")
 SYSTEM = (Path(__file__).with_name("system_prompt.md")).read_text(encoding="utf-8")
+MAX_TOKENS = 16000
 
 
 @dataclass
@@ -38,40 +45,54 @@ class EnsaAgent:
     """Multi-turn assistant. Each question runs a tool loop; earlier questions and answers are kept
     as conversation history so follow-ups ("and in Batha?") work."""
 
-    def __init__(self, client: anthropic.Anthropic | None = None, max_iterations: int | None = None):
-        # A stalled request must not outlive the time allowed for a question.
-        self.client = client or anthropic.Anthropic(timeout=tools.LIMITS["seconds_per_question"])
+    def __init__(self, client=None, max_iterations: int | None = None, provider=None):
+        """client: an Anthropic client (tests pass a scripted one); provider: any llm provider. Without either, the
+        provider of the environment (llm.settings), whose calls must not outlive the time allowed for a question."""
+        if provider is None:
+            cfg = llm.settings(default_timeout=tools.LIMITS["seconds_per_question"])
+            provider = llm.make_provider(cfg, client=client)
+        # Real aggregates go to the model only if the agreement allows this provider.
+        agreement.require_for_model(tools.DATA, getattr(provider, "cfg", None))
+        self.provider = provider
+        self.client = getattr(provider, "client", None)
         self.max_iterations = max_iterations or tools.LIMITS["max_tool_rounds"]
         self.history: list[dict] = []
+
+    def _run_tools(self, reply: llm.Reply) -> list[llm.ToolResult]:
+        """Run the tool calls of a turn, in order. A wrong call becomes an error result the model can act on."""
+        by_name = {t.name: t for t in tools.TOOLS}
+        out = []
+        for call in reply.tool_calls:
+            if call.error:
+                out.append(llm.ToolResult(call, call.error, True))
+            elif call.name not in by_name:
+                out.append(llm.ToolResult(call, f"Error: no tool named '{call.name}'.", True))
+            else:
+                try:
+                    out.append(llm.ToolResult(call, str(by_name[call.name].call(call.arguments))))
+                except Exception as exc:  # a tool error goes back to the model, as the SDK's tool runner did
+                    out.append(llm.ToolResult(call, repr(exc), True))
+        return out
 
     def ask(self, question: str, on_event: Callable[[dict], None] | None = None) -> Answer:
         tools.begin_question(on_event)
         deadline = time.monotonic() + tools.LIMITS["seconds_per_question"]
         messages = self.history + [{"role": "user", "content": question}]
-        runner = self.client.beta.messages.tool_runner(
-            model=MODEL,
-            max_tokens=16000,
-            # The fixed system prompt (and the tool definitions before it) is cached across questions.
-            system=[{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}],
-            tools=tools.TOOLS,
-            messages=messages,
-            output_config={"effort": EFFORT},
-            # If the model declines a request, the API retries it on a fallback model automatically.
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-            max_iterations=self.max_iterations,
-        )
-        last, n_in, n_out, n_read, n_write, timed_out = None, 0, 0, 0, 0, False
-        for message in runner:
-            last = message
-            n_read += message.usage.cache_read_input_tokens or 0
-            n_write += message.usage.cache_creation_input_tokens or 0
-            n_in +=message.usage.input_tokens + (message.usage.cache_read_input_tokens or 0) \
-                + (message.usage.cache_creation_input_tokens or 0)
-            n_out += message.usage.output_tokens
+        definitions = llm.tool_definitions(tools.TOOLS)
+        last, usage, timed_out = None, llm.Usage(), False
+        for _ in range(self.max_iterations):
+            last = self.provider.complete(SYSTEM, messages, definitions, MAX_TOKENS)
+            for k in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens"):
+                setattr(usage, k, getattr(usage, k) + getattr(last.usage, k))
             if time.monotonic() > deadline:
                 timed_out = True
                 break
+            if last.stop_reason == "pause_turn":  # the server has not finished the turn: send it back to continue
+                messages = messages + self.provider.assistant_message(last)
+                continue
+            if last.stop_reason != "tool_use" or not last.tool_calls:
+                break
+            messages = messages + self.provider.assistant_message(last) + self.provider.tool_results(self._run_tools(last))
 
         if last is None:
             return Answer("No response from the model.", list(tools.TRACE), caveats=tools.caveats())
@@ -79,11 +100,11 @@ class EnsaAgent:
             text = "The model declined this request."
             refused = True
         else:
-            text = "\n".join(b.text for b in last.content if b.type == "text").strip()
+            text = last.text
             refused = False
             if last.stop_reason == "max_tokens":
                 text += "\n\n[Answer cut off at the token limit.]"
-            elif timed_out or last.stop_reason == "tool_use":
+            elif timed_out or last.stop_reason in ("tool_use", "pause_turn"):
                 # A question that uses up its time or its tool rounds says so rather than end on nothing.
                 text = (text + "\n\n[Stopped at the limit for one question: narrow it and ask again.]").strip()
         # Every figure of the answer must come from this question's tool results. The instructions are not a source
@@ -97,8 +118,9 @@ class EnsaAgent:
         self.history += [{"role": "user", "content": question}, {"role": "assistant", "content": text or "(no text)"}]
         published = tools.PUBLISHED[0] if tools.PUBLISHED else results.default_publication(
             tools.RESULTS, tools._table("rounds.csv")["round"].tolist(), tools.LIMITS)
-        return Answer(text, list(tools.TRACE), n_in, n_out, refused, published, checked, tools.caveats(),
-                      cache_read_tokens=n_read, cache_creation_tokens=n_write)
+        return Answer(text, list(tools.TRACE), usage.input_tokens, usage.output_tokens, refused, published, checked,
+                      tools.caveats(), cache_read_tokens=usage.cache_read_tokens,
+                      cache_creation_tokens=usage.cache_creation_tokens)
 
     def reset(self) -> None:
         self.history.clear()

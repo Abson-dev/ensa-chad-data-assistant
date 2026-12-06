@@ -14,7 +14,7 @@ Please report a vulnerability, or any survey data you find in this repository, p
 
 ## What it does not protect
 
-- **Regional aggregates leave the computer.** They are sent to the Anthropic API when a question needs them. Agree this with the data owners first.
+- **Regional aggregates leave the computer** unless the model is local. They are sent to the configured model provider (the Anthropic API by default) when a question needs them. Agree this with the data owners first; with real tables the agreement record must allow the provider (`allowed_model_providers`, `allowed_model_hosts`), or the agent refuses to start. A local model server on another machine receives them too: keep it on your network.
 - **The browser keeps the conversation.** Chat history, which can quote regional values, stays in the browser's local storage: avoid shared computers.
 - **There is one shared password,** with no individual accounts or audit log, and the unlock limit is per address, so it needs a trusted proxy to be meaningful behind one.
 - **HTTPS is not included.** Put it in front of any server reachable from a network.

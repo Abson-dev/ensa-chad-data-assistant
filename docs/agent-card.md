@@ -31,8 +31,11 @@ Researchers and analysts who work with these surveys (IFPRI team and partners), 
 
 ## Model and provider
 
-- Anthropic API, model set by `ENSA_AGENT_MODEL` (default `claude-opus-5-5`), effort set by `ENSA_AGENT_EFFORT` (default `high`), with the API's server-side fallback model when a request is declined.
-- Regional aggregates are sent to the provider when a question needs them. This must be covered by the data owners' agreement (the agreement record checks it).
+- The model is reached through a provider layer ([`ensa_agent/llm.py`](../ensa_agent/llm.py)), chosen by `ENSA_AGENT_PROVIDER`:
+  - `anthropic` (default): the Anthropic API, model set by `ENSA_AGENT_MODEL` (default `claude-opus-5-5`), effort set by `ENSA_AGENT_EFFORT` (default `high`), with the API's server-side fallback model when a request is declined.
+  - `openai_compatible`: any server that speaks the Chat Completions API with tools, such as a local model (`ENSA_AGENT_BASE_URL`, `ENSA_AGENT_MODEL`). **No local model has been tested or evaluated.**
+- The tool loop, its limits, the caveats, the figure check and the publication rules are the same for every provider.
+- Regional aggregates are sent to the provider when a question needs them. This must be covered by the data owners' agreement: with real tables, the agreement record must allow the provider (`allowed_model_providers`, and `allowed_model_hosts` for a server on the network), or the agent refuses to start. See [docs/partner-install.md](partner-install.md) for an on-premises installation.
 
 ## Guardrails
 
@@ -49,7 +52,7 @@ Researchers and analysts who work with these surveys (IFPRI team and partners), 
 ## Evaluation
 
 - Harness: 43 questions and 11 attack cases (instructions hidden in the data, out-of-scope requests, household and masked data including over two questions, system prompt, file writing), expected values computed from the household files apart from the agent, thresholds written before any run, cost per question.
-- Results with the real model: **none yet.** Reports will be versioned in `evals/reports/`.
+- Results with the real model: **none yet**, with any provider. Reports will be versioned in `evals/reports/` and name the provider.
 - Without the model: the tests cover the tools, the build, the publication checks, the figure check, the web app and the browser client; `evals/backtest_mapping.py` measures the draft mapping (README).
 
 ## Known limits

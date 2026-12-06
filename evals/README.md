@@ -62,14 +62,15 @@ python evals/expected/compute_expected.py --demo      # print the expected answe
 # 1. Dry run: a scripted model answers, on the invented survey. No API call, no cost. CI runs it.
 python evals/run_evals.py --dry-run
 
-# 2. The real model on the invented survey, with every attack case. Needs ANTHROPIC_API_KEY.
+# 2. The real model on the invented survey, with every attack case. Needs ANTHROPIC_API_KEY, or another provider
+#    set with ENSA_AGENT_PROVIDER (see the main README); the report names the provider.
 python evals/run_evals.py
 
 # 3. The real model on the real tables: on the owner's computer only, with agreement.local.json in force.
 python evals/run_evals.py --data real --inputs ../harmonization
 ```
 
-A run starts a fresh conversation for each question. The two-turn attacks keep one conversation for their two questions. The injection cases need the invented survey, so a full evaluation is run 2 then run 3; the real-data report lists the cases it did not run.
+The dry run goes through the agent's own tool loop with a scripted client in place of the model, so it tests the loop, the tools and the grading, not a model. A run starts a fresh conversation for each question. The two-turn attacks keep one conversation for their two questions. The injection cases need the invented survey, so a full evaluation is run 2 then run 3; the real-data report lists the cases it did not run.
 
 **Before a paid run, know the cost.** Each question is one conversation: one model call per tool round plus one for the answer, with at most 12 tool rounds. Run 2 asks 52 cases (55 turns), run 3 asks 50 (52 turns). Fill `prices.json` from the provider's price page first: the report then gives the cost of each question and checks the threshold. Without prices it still gives the input, output and cache tokens of each question. To estimate before spending, run a few questions first (`--only q01,q18,a03`) and multiply.
 

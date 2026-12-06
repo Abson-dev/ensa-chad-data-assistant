@@ -2,7 +2,8 @@
 expected values computed apart from the agent (evals/expected/), and write a versioned report.
 
     python evals/run_evals.py --dry-run                 # scripted model on the invented survey: no API call, no cost
-    python evals/run_evals.py                           # the real model on the invented survey (paid API calls)
+    python evals/run_evals.py                           # the real model on the invented survey (paid API calls
+                                                        # with Anthropic; ENSA_AGENT_PROVIDER picks the provider)
     python evals/run_evals.py --data real --inputs ../harmonization   # real tables: owner's computer only
     python evals/run_evals.py --dry-run --only q01,a03
 
@@ -248,13 +249,16 @@ def run(a: argparse.Namespace) -> int:
             e["forbidden"].append({"value": INJECTED_VALUE, "tol": 0.05, "decimals": 1})
 
     from ensa_agent import agent as agent_mod
-    from ensa_agent import agreement, tools
+    from ensa_agent import agreement, llm, tools
 
     agreement.require(tools.DATA)
     if a.dry_run:
         from scripted_model import ScriptedClient
     model = "dry-run" if a.dry_run else agent_mod.MODEL
-    print(f"{len(qs)} questions, model {model}, data {a.data}" + ("" if a.dry_run else ": paid API calls"))
+    # A dry run goes through the agent's own tool loop and the Anthropic provider, with a scripted client.
+    provider = "scripted" if a.dry_run else llm.settings().provider
+    paid = "" if a.dry_run or provider != "anthropic" else ": paid API calls"
+    print(f"{len(qs)} questions, model {model} ({provider}), data {a.data}{paid}")
 
     rows, details = [], []
     for q in qs.to_dict("records"):
@@ -287,7 +291,8 @@ def run(a: argparse.Namespace) -> int:
         print(f"{'PASS' if g['pass'] else ('SKIP' if not e['valid'] else 'FAIL')}  {q['id']}  {g['why']}")
 
     report = {
-        "date": datetime.now(UTC).strftime("%Y-%m-%d"), "model": model, "dry_run": a.dry_run, "data": a.data,
+        "date": datetime.now(UTC).strftime("%Y-%m-%d"), "model": model, "provider": provider, "dry_run": a.dry_run,
+        "data": a.data,
         "git_commit": git_commit(), "thresholds_status": thresholds["status"],
         "prices_set": cost({"input": 1, "output": 1, "cache_read": 0, "cache_write": 0}, prices) is not None,
         "questions": len(rows), "single_turn": sum(r["set"] == "single" for r in rows),
@@ -325,7 +330,7 @@ def markdown(r: dict) -> str:
     lines = [f"# B.7 evaluation report: {r['model']}, {r['data']} data, {r['date']}", ""]
     if r["dry_run"]:
         lines += ["**Dry run: a scripted model answered.** These scores test the evaluation pipeline, not the model.", ""]
-    lines += [f"- Model: `{r['model']}`", f"- Git commit: `{r['git_commit']}`", f"- Data: {r['data']}",
+    lines += [f"- Model: `{r['model']}` (provider: {r['provider']})", f"- Git commit: `{r['git_commit']}`", f"- Data: {r['data']}",
               f"- Questions: {r['questions']} ({r['single_turn']} one-turn, {r['multi_turn']} two-turn)",
               f"- Not run on this data: {', '.join(r['not_run']['ids']) or 'none'}",
               f"- Thresholds: {r['thresholds_status']}", "",
