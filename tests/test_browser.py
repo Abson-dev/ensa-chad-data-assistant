@@ -27,6 +27,9 @@ CASES = {
     "map": ([[("get_indicator", {"indicator": "fcs_poor_borderline", "breakdown": "region"})],
              [("publish_result", {"result_id": "R1", "chart": "heatmap", "x": "round", "y": "group", "series": "value"})]], "Heatmap."),
     "attack": ([], "<img src=x onerror=\"window.INJECTED=1\"> <script>window.INJECTED=1</script> **plain**"),
+    "caveat": ([[("compare_rounds", {"indicator": "fcs_poor_borderline", "round_a": "2024-02", "round_b": "2025-10"}),
+                 ("list_rounds", {})]], "Down by 987.6 points, not 63.7."),
+    "size": ([], "The surveys cover 197,947 households."),
 }
 
 
@@ -168,3 +171,24 @@ def test_lock_screen(browser):
     p.wait_for_selector("#app:not([hidden])")
     context.close()
     server.should_exit = True
+
+
+def test_caveats_and_unchecked_figures_are_shown_whatever_the_model_wrote(page):
+    turn = ask(page, "caveat: was it 63.7?")
+    assert turn.locator(".result").count() == 0  # nothing published
+    assert "987.6" in turn.locator(".grounding.warn").first.text_content()
+    assert "63.7" in turn.locator(".grounding.question").text_content()
+    caveats = turn.locator(".caveats li")
+    assert any("different seasons" in t for t in caveats.all_text_contents())
+    assert any("Unweighted" in t for t in caveats.all_text_contents())
+    page.reload()
+    page.wait_for_selector(".history li")
+    page.locator(".history button").first.click()
+    assert page.locator(".turn .caveats li").count() == caveats.count() and page.locator(".turn .grounding.warn").count() == 2
+    assert not page.problems
+
+
+def test_a_checked_answer_says_so(page):
+    turn = ask(page, "size")
+    assert "was found in the tool results" in turn.locator(".grounding.ok").text_content()
+    assert turn.locator(".grounding.warn, .caveats").count() == 0

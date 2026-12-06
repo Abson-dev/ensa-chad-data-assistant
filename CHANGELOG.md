@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Added:** the figures of every answer are checked against the question's tool results after the model writes it (`ensa_agent/grounding.py`, ported from the WFP assistant). The web app and `ask.py` show the figures not found. The user's question and the earlier turns are not sources: a figure found only there is shown apart, as not checked.
+- **Added:** each tool stores its caveats with its result (unweighted rounds, suppressed cells, seasons, the indicator's definition, point estimates only, not causation, the Stata run, draft mappings). The web app and `ask.py` show the union of the question's caveats under the answer, even when the model publishes nothing; the model and `ensa_cli.py` see them as `# Caveat:` lines.
 - **Added:** a data-sharing agreement lock (`ensa_agent/agreement.py`). Real tables are built, read by the tools and served by the web app only while `agreement.local.json` records a complete agreement in force, with the SHA-256 of the signed document; `build_agent_data.py --purge` deletes them when it ends. Synthetic tables need nothing. **Breaking for real-data users:** create `agreement.local.json` from the example before the next run.
 - **Fixed:** the new-round id of `search_variables` and `suggest_mapping` comes from the model and was turned into a file path unchecked; it is now looked up among the scans in `data/new_rounds/`, so it cannot name a file elsewhere.
 

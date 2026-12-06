@@ -7,7 +7,7 @@ metadata:
 
 # ENSA Chad data
 
-Read `../ensa_agent/system_prompt.md` first: it holds the rules for reading the data and for answering. Every figure must come from a tool result; never read the household files in `output/`.
+Read `../ensa_agent/system_prompt.md` first: it holds the rules for reading the data and for answering. Every figure must come from a tool result; never read the household files in `output/`. Pass on the `# Caveat:` lines of the tool results that bear on the figures you report.
 
 Run the tools from the root of this repository, in the `ensa-agent` conda environment:
 

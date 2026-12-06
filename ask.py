@@ -22,6 +22,15 @@ from ensa_agent.agent import MODEL, EnsaAgent  # noqa: E402
 
 def show(answer, sources: bool) -> None:
     print("\n" + answer.text + "\n")
+    g = answer.grounding
+    if g["unverified"]:
+        print("Not found in the tool results, check before use: " + ", ".join(g["unverified"]))
+    if g["from_question"]:
+        print("From the question or an earlier turn, not checked: " + ", ".join(g["from_question"]))
+    if answer.caveats:
+        print("Caveats:\n" + "\n".join(f"  - {c}" for c in answer.caveats))
+    if g["unverified"] or g["from_question"] or answer.caveats:
+        print()
     if sources and answer.tool_calls:
         print("Sources (tool calls):")
         for c in answer.tool_calls:

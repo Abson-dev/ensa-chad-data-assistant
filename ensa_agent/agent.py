@@ -9,7 +9,7 @@ from pathlib import Path
 
 import anthropic
 
-from . import results, tools
+from . import grounding, results, tools
 
 MODEL = os.environ.get("ENSA_AGENT_MODEL", "claude-opus-5-5")
 EFFORT = os.environ.get("ENSA_AGENT_EFFORT", "high")
@@ -24,6 +24,10 @@ class Answer:
     output_tokens: int = 0
     refused: bool = False
     published: dict | None = None
+    # Which figures of the answer were found in this question's tool results (grounding.check).
+    grounding: dict = field(default_factory=lambda: {"checked": 0, "unverified": [], "from_question": [], "ok": True})
+    # The caveats of every tool result of the question, shown to the reader whatever the model wrote or published.
+    caveats: list[str] = field(default_factory=list)
 
 
 class EnsaAgent:
@@ -64,7 +68,7 @@ class EnsaAgent:
                 break
 
         if last is None:
-            return Answer("No response from the model.")
+            return Answer("No response from the model.", list(tools.TRACE), caveats=tools.caveats())
         if last.stop_reason == "refusal":
             text = "The model declined this request."
             refused = True
@@ -76,11 +80,17 @@ class EnsaAgent:
             elif timed_out or last.stop_reason == "tool_use":
                 # A question that uses up its time or its tool rounds says so rather than end on nothing.
                 text = (text + "\n\n[Stopped at the limit for one question: narrow it and ask again.]").strip()
+        # Every figure of the answer must come from this question's tool results or the instructions. The question
+        # and the earlier turns are not sources: a figure found only there is reported apart.
+        checked = Answer("").grounding
+        if text and not refused:
+            earlier = [m["content"] for m in self.history if isinstance(m.get("content"), str)]
+            checked = grounding.check(text, list(tools.OUTPUTS) + [SYSTEM], unchecked=[question] + earlier)
         # Keep only the question and the final answer in the history (append-only).
         self.history += [{"role": "user", "content": question}, {"role": "assistant", "content": text or "(no text)"}]
         published = tools.PUBLISHED[0] if tools.PUBLISHED else results.default_publication(
             tools.RESULTS, tools._table("rounds.csv")["round"].tolist(), tools.LIMITS)
-        return Answer(text, list(tools.TRACE), n_in, n_out, refused, published)
+        return Answer(text, list(tools.TRACE), n_in, n_out, refused, published, checked, tools.caveats())
 
     def reset(self) -> None:
         self.history.clear()
