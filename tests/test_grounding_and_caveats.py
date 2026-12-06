@@ -144,6 +144,22 @@ def test_a_fact_of_the_instructions_counts_when_a_tool_returns_it():
     assert agent.ask("Size?").grounding["ok"]
 
 
+def test_the_instructions_state_no_count_and_point_to_the_overview():
+    from ensa_agent.agent import SYSTEM
+
+    for fact in ("197,947", "197 947", "14 rounds", "23 regions", "58 indicators"):
+        assert fact not in SYSTEM
+    assert "dataset_overview" in SYSTEM
+
+
+def test_counts_from_the_overview_are_verified():
+    o = tools._table("rounds.csv")
+    n, households = len(o), int(o["households"].sum())
+    agent = EnsaAgent(client=ScriptedClient([[("dataset_overview", {})]], f"The surveys cover {households:,} households in {n} rounds."))
+    g = agent.ask("How big is the dataset?").grounding
+    assert g["ok"] and not g["unverified"] and g["checked"] >= 2
+
+
 def test_a_refusal_is_not_checked():
     from scripted_model import NS, usage
 

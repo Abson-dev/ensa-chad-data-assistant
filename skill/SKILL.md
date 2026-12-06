@@ -1,6 +1,6 @@
 ---
 name: ensa-chad-data
-description: Answer questions about the harmonised ENSA Chad food security surveys (14 rounds, Oct 2018 to Oct 2025) and how they were merged. Use for FCS, rCSI, LCS, HHS, HDDS, food share or household profile by round, region or sex of the head; for how a variable was merged, its source variable, recodes and Stata check; for data issues; and for drafting the crosswalk of a new round.
+description: Answer questions about the harmonised ENSA Chad food security surveys (rounds from Oct 2018) and how they were merged. Use for FCS, rCSI, LCS, HHS, HDDS, food share or household profile by round, region or sex of the head; for how a variable was merged, its source variable, recodes and Stata check; for data issues; and for drafting the crosswalk of a new round.
 metadata:
   version: "0.2.0"
 ---
@@ -13,6 +13,7 @@ Run the tools from the root of this repository, in the `ensa-agent` conda enviro
 
 ```bash
 python ensa_cli.py list
+python ensa_cli.py dataset_overview
 python ensa_cli.py trace_variable target=HHHSex
 python ensa_cli.py get_recode_table variable=HHHSex round_id=2021-10
 python ensa_cli.py get_merge_status domain=lcs

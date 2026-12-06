@@ -106,3 +106,17 @@ def test_weighted_median():
 def test_synthetic_tables_are_labelled():
     assert tools.build_info()["synthetic"] is True
     assert "SYNTHETIC" in tools.list_rounds.call({})
+
+
+@demo_only
+def test_dataset_overview_counts_match_the_household_files(rows):
+    # Counted from the invented household files, not from the agent's tables.
+    core = table("core")
+    t, text = rows(tools.dataset_overview)
+    o = t.iloc[0]
+    assert o["households"] == len(core) and o["rounds"] == core["round_id"].nunique()
+    assert o["regions"] == core["admin1"].nunique() and o["indicators"] == len(INDICATORS)
+    assert o["first_round"] == "Oct 2018" and o["last_round"] == "Oct 2025"
+    unweighted = core.groupby("round_id")["weight_flag"].apply(lambda s: not (s == "ok").any())
+    assert o["unweighted_rounds"] == int(unweighted.sum())
+    assert f"\n{o['rounds']}," in text
