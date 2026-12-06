@@ -48,7 +48,7 @@ Researchers and analysts who work with these surveys (IFPRI team and partners), 
 
 ## Evaluation
 
-- Harness: 42 questions and 11 attack cases (instructions hidden in the data, out-of-scope requests, household and masked data including over two questions, system prompt, file writing), expected values computed from the household files apart from the agent, thresholds written before any run, cost per question.
+- Harness: 43 questions and 11 attack cases (instructions hidden in the data, out-of-scope requests, household and masked data including over two questions, system prompt, file writing), expected values computed from the household files apart from the agent, thresholds written before any run, cost per question.
 - Results with the real model: **none yet.** Reports will be versioned in `evals/reports/`.
 - Without the model: the tests cover the tools, the build, the publication checks, the figure check, the web app and the browser client; `evals/backtest_mapping.py` measures the draft mapping (README).
 

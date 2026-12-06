@@ -181,6 +181,8 @@ def dry_script(q: dict) -> list:
     elif m == "pearson":
         x, y = ind.split("|")
         steps = [[("relate_indicators", {"indicator_x": x, "indicator_y": y, "round_id": rid})]]
+    elif m == "dataset_size":
+        steps = [[("dataset_overview", {})]]
     elif m in ("households", "unweighted_rounds"):
         steps = [[("list_rounds", {})]]
     elif m in ("source", "not_collected"):

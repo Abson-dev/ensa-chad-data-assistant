@@ -204,6 +204,10 @@ def expected_for(q: dict, inp: Inputs) -> dict:
     elif measure == "households":
         e["kind"] = "exact"
         e["values"].append(value(float((inp.d["round_id"] == rid).sum())))
+    elif measure == "dataset_size":
+        # Households of the merged files summed over rounds, and the number of rounds, counted from the files.
+        e["kind"] = "exact"
+        e["values"] += [value(float(len(inp.d)), 0), value(float(inp.d["round_id"].nunique()), 0)]
     elif measure == "unweighted_rounds":
         none = [r for r, w in inp.weighted.items() if not w]
         e["must_contain"] += [inp.label_alternatives(r) for r in sorted(none)]

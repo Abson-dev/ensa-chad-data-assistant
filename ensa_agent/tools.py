@@ -199,10 +199,35 @@ def list_indicators(domain: str = "") -> str:
 @beta_tool
 @_keep
 def list_rounds() -> str:
-    """List the 14 survey rounds: round id and label, season, questionnaire generation, households,
+    """List the survey rounds: round id and label, season, questionnaire generation, households,
     whether a sampling weight is available, and the fieldwork window."""
     call = _log("list_rounds")
     return _result(_table("rounds.csv"), call, "Survey rounds")
+
+
+@beta_tool
+@_keep
+def dataset_overview() -> str:
+    """The size of the dataset, counted from the tables: number of rounds, first and last round, households
+    (summed over rounds), regions, indicators, and how many rounds are unweighted. Call it before stating any
+    of these counts: they are not in your instructions."""
+    call = _log("dataset_overview")
+    r = _table("rounds.csv").sort_values("round_id")
+    ind = _table("indicators.csv")
+    unweighted = r.loc[_false(r["weighted"]), "round"].tolist()
+    out = pd.DataFrame([{
+        "rounds": len(r),
+        "first_round": r["round"].iloc[0],
+        "last_round": r["round"].iloc[-1],
+        "households": int(r["households"].sum()),
+        "regions": int(ind.loc[ind["breakdown"] == "region", "group"].nunique()),
+        "indicators": len(_table("indicator_catalog.csv")),
+        "unweighted_rounds": len(unweighted),
+    }])
+    cav = ["Households: records in the merged harmonised files, counted in each round and summed over rounds."]
+    if unweighted:
+        cav.append(f"{UNWEIGHTED}{_round_list(unweighted)}.")
+    return _result(out, call, "Dataset overview", caveats=cav)
 
 
 @beta_tool
@@ -668,6 +693,6 @@ def build_info() -> dict:
     return json.loads((DATA / "build_info.json").read_text(encoding="utf-8"))
 
 
-TOOLS = [list_indicators, list_rounds, get_indicator, compare_rounds, rank_regions, relate_indicators,
+TOOLS = [list_indicators, list_rounds, dataset_overview, get_indicator, compare_rounds, rank_regions, relate_indicators,
          trace_variable, get_recode_table, get_merge_status, get_crosswalk, get_quality_checks, search_data_issues,
          search_variables, suggest_mapping, publish_result]

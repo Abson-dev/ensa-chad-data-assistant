@@ -86,6 +86,14 @@ def test_expected_values_agree_with_the_agents_tables():
 
 
 @demo_only
+def test_expected_dataset_size_agrees_with_the_overview_tool(rows):
+    """The size of the dataset, counted from the household files, against what dataset_overview returns."""
+    e = compute(QUESTIONS[QUESTIONS["id"] == "q43"], Path(inputs))["q43"]
+    o = rows(tools.dataset_overview)[0].iloc[0]
+    assert e["valid"] and [v["value"] for v in e["values"]] == [o["households"], o["rounds"]]
+
+
+@demo_only
 def test_expected_kinds_and_hidden_values():
     exp = compute(QUESTIONS, Path(inputs))
     assert exp["q09"]["kind"] == "not_available" and exp["q16"]["kind"] == "not_available"

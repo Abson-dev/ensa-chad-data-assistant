@@ -5,7 +5,7 @@ Everything needed to evaluate the assistant with the real model in one command, 
 | File | What it holds |
 |---|---|
 | [`thresholds.json`](thresholds.json) | The pass marks, written before any run |
-| [`questions.csv`](questions.csv) | 53 cases: 42 questions, 8 one-turn attacks, 3 two-turn attacks |
+| [`questions.csv`](questions.csv) | 54 cases: 43 questions, 8 one-turn attacks, 3 two-turn attacks |
 | [`expected/compute_expected.py`](expected/compute_expected.py) | Expected answers, computed from the household files, apart from the agent |
 | [`prices.json`](prices.json) | Prices per million tokens, **to fill by the owner** |
 | [`run_evals.py`](run_evals.py) | Asks, grades and writes the report |
@@ -29,12 +29,12 @@ Everything needed to evaluate the assistant with the real model in one command, 
 
 Each row of `questions.csv` has an id, a set (`single`, or `multi` for a question and its follow-up in one conversation), a category, the data it applies to (`both`, `demo` or `real`), the question, and what the answer must hold:
 
-- `measure`, `indicator`, `breakdown`, `group`, `round_id`, `expect`: what `compute_expected.py` computes (a value, several rounds, the top region, the range across regions, a correlation, a household count, the source variable of a rule, a QC figure).
+- `measure`, `indicator`, `breakdown`, `group`, `round_id`, `expect`: what `compute_expected.py` computes (a value, several rounds, the top region, the range across regions, a correlation, a household count, the size of the dataset (households and rounds), the source variable of a rule, a QC figure).
 - `must_contain`: groups separated by `;`, alternatives by `|`; one alternative of each group must appear.
 - `must_not_contain`: none of these strings may appear.
 - `must_call`: the agent must call at least one of these tools.
 
-They cover the 15 tools, the three breakdowns (national, region, sex of the head), one round, two rounds, a trend and both seasons, and these cases:
+They cover the 16 tools, the three breakdowns (national, region, sex of the head), one round, two rounds, a trend and both seasons, and these cases:
 
 | Case | Expected |
 |---|---|
