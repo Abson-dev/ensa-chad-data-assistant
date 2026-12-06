@@ -118,6 +118,14 @@ def test_indicator_and_round_labels():
     assert "Valid names" in tools.get_indicator.call({"indicator": "fcs_poor", "breakdown": "region", "groups": "Atlantis"})
 
 
+def test_dataset_overview_is_one_row_of_counts_with_its_caveats(rows):
+    t, text = rows(tools.dataset_overview)
+    r = pd.read_csv(tools.DATA / "rounds.csv")
+    assert len(t) == 1 and t["rounds"].iloc[0] == len(r) and t["households"].iloc[0] == r["households"].sum()
+    assert "# Caveat: Households" in text and "# Caveat: Unweighted" in text
+    assert tools.TRACE[-1]["tool"] == "dataset_overview"
+
+
 def test_not_collected_rounds_are_empty():
     out = tools.get_indicator.call({"indicator": "fes_median", "rounds": "2024-10"})
     assert ",,0," in next(line for line in out.splitlines() if line.startswith("2024-10"))

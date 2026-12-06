@@ -50,7 +50,7 @@ Everything from the invented survey is labelled synthetic, in the tools and in t
 ```mermaid
 flowchart LR
   A["Harmonised household files,<br/>Stata reports, crosswalk"] -->|"build_agent_data.py<br/>runs locally"| B["data/<br/>aggregates and metadata"]
-  B --> C["15 read-only tools"]
+  B --> C["16 read-only tools"]
   C <--> D["Claude"]
   C -->|"publish_result:<br/>checked by the server"| E["Chart, table, CSV,<br/>sources"]
   D --> E
@@ -62,7 +62,7 @@ The model chooses which tools to call and which columns and chart type to show. 
 |---|---|
 | **No household data reaches the model** | Only `build_agent_data.py` reads household files. The tools can read only `data/`. Tests scan every generated file for household columns and sampled household identifiers. |
 | **Small cells stay hidden** | Regional cells under 30 households are suppressed in the build. |
-| **Numbers come from tools** | The instructions forbid estimating, and each answer lists its tool calls. After the model answers, the server looks for every figure of the answer in that question's tool results ([`grounding.py`](ensa_agent/grounding.py)) and shows the reader any it cannot find, and how many it did not check (small whole numbers and years). The instructions are not a source. A figure found only in the question or an earlier turn is shown apart, as not checked. |
+| **Numbers come from tools** | The instructions forbid estimating, and each answer lists its tool calls. After the model answers, the server looks for every figure of the answer in that question's tool results ([`grounding.py`](ensa_agent/grounding.py)) and shows the reader any it cannot find, and how many it did not check (small whole numbers and years). The instructions are not a source, and they state no count of rounds or households: `dataset_overview` returns them. A figure found only in the question or an earlier turn is shown apart, as not checked. |
 | **Caveats reach the reader** | Each tool stores its caveats with its result: unweighted rounds, suppressed cells, seasons, the indicator's definition, point estimates only. The web app and `ask.py` show them under every answer, whether or not the model repeats them or publishes a table. |
 | **Charts cannot mislead on season** | The server refuses a line joining February to October, a chart with duplicate rows, and non-numeric axes. |
 | **Text from the model cannot run** | The browser inserts it as text; a strict Content-Security-Policy forbids outside scripts, and nothing is loaded from outside the app. |
@@ -90,7 +90,8 @@ Anyone can also run the tools directly with `python ensa_cli.py`, with no API ke
 | | `get_merge_status` | The Stata check by domain or variable, households matched, run date |
 | | `get_crosswalk`, `search_variables` | The rules, and the original variables by name or label, accents ignored |
 | | `get_quality_checks`, `search_data_issues` | Completeness, agreement with the analysts, documented issues |
-| **The analysis** | `list_rounds`, `list_indicators`, `get_indicator`, `compare_rounds` | 58 indicators by round: national, by region, by sex of the head |
+| **The analysis** | `dataset_overview` | The size of the data, counted from the tables: rounds, households, regions, indicators, unweighted rounds |
+| | `list_rounds`, `list_indicators`, `get_indicator`, `compare_rounds` | 58 indicators by round: national, by region, by sex of the head |
 | | `rank_regions`, `relate_indicators` | Regions against the national value; two indicators across regions, with correlations |
 | **A new round** | `suggest_mapping` | A draft of the crosswalk, for a person to review |
 | **The reader** | `publish_result` | The checked table and chart under the answer |
