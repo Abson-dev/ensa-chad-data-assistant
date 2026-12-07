@@ -139,3 +139,64 @@ def test_without_an_index_search_says_so(no_index):
     with pytest.raises(documents.IndexMissing):
         documents.search("FCS")
     assert documents.info() is None
+
+
+# ---- Fetching ------------------------------------------------------------------------------------------------------
+
+class Web:
+    """A fake opener: robots.txt per site and PDFs per URL; records what was asked."""
+
+    def __init__(self, robots: dict, files: dict):
+        self.robots, self.files, self.asked = robots, files, []
+
+    def __call__(self, url):
+        self.asked.append(url)
+        if url.endswith("/robots.txt"):
+            site = url.removesuffix("/robots.txt")
+            status, text = self.robots.get(site, (404, ""))
+            return status, text.encode()
+        return (200, self.files[url]) if url in self.files else (404, b"")
+
+
+def test_fetch_respects_robots_and_checks_size_and_sha256(tmp_path):
+    doc = pdf(["A public report."])
+    rows = [{"id": "a", "file": "a.pdf", "url": "https://open.example/a.pdf", "sha256": hashlib.sha256(doc).hexdigest(),
+             "size_kb": str(round(len(doc) / 1024))},
+            {"id": "b", "file": "b.pdf", "url": "https://closed.example/b.pdf", "landing_page": "https://closed.example/b"},
+            {"id": "c", "file": "c.pdf", "url": "https://open.example/c.pdf", "sha256": "0" * 64},
+            {"id": "d", "file": "d.pdf", "url": "https://norobots.example/d.pdf"},
+            {"id": "e", "file": "e.pdf", "url": "https://forbidden.example/e.pdf"},
+            {"id": "f", "file": "f.pdf", "url": "https://open.example/missing.pdf"},
+            {"id": "g", "file": "g.pdf", "url": "https://open.example/page.html"}]
+    web = Web({"https://open.example": (200, "User-agent: *\nDisallow: /private/\n"),
+               "https://closed.example": (200, "User-agent: *\nDisallow: /\n"),
+               "https://forbidden.example": (403, "")},
+              {"https://open.example/a.pdf": doc, "https://open.example/c.pdf": doc, "https://norobots.example/d.pdf": doc,
+               "https://forbidden.example/e.pdf": doc, "https://open.example/page.html": b"<html>"})
+    r = fetch_documents.fetch(rows, tmp_path, web, log=lambda _: None)
+    assert r["fetched"] == ["a", "d"] and (tmp_path / "files" / "a.pdf").read_bytes() == doc
+    why = {m["id"]: m["reason"] for m in r["manual"]}
+    assert set(why) == {"b", "c", "e", "f", "g"}
+    assert "robots" in why["b"] and "robots" in why["e"] and "sha256" in why["c"] and "404" in why["f"] and "PDF" in why["g"]
+    # Disallowed URLs are never requested; robots.txt is read once per site.
+    assert "https://closed.example/b.pdf" not in web.asked and "https://forbidden.example/e.pdf" not in web.asked
+    assert web.asked.count("https://open.example/robots.txt") == 1
+    listed = list(csv.DictReader((tmp_path / fetch_documents.MANUAL).read_text(encoding="utf-8").splitlines()))
+    assert [x["id"] for x in listed] == ["b", "c", "e", "f", "g"] and listed[0]["landing_page"] == "https://closed.example/b"
+    # A second run keeps what is there.
+    again = fetch_documents.fetch(rows[:1], tmp_path, web, log=lambda _: None)
+    assert again["present"] == ["a"] and not again["fetched"]
+
+
+def test_fetch_sends_a_generic_user_agent():
+    assert fetch_documents.USER_AGENT.startswith("Mozilla/5.0 (compatible; ensa-doc-fetcher")
+    assert "@" not in fetch_documents.USER_AGENT
+
+
+def test_the_scripts_run_from_the_command_line(tmp_path):
+    root = fixture.build(tmp_path / "c")
+    env = {**os.environ, "ENSA_AGENT_DOCS": str(root), "ENSA_AGENT_DOCS_INDEX": str(tmp_path / "i.sqlite")}
+    r = subprocess.run([sys.executable, str(REPO / "build_document_index.py")], capture_output=True, text=True,
+                       encoding="utf-8", env=env, timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "4 documents indexed" in r.stdout and "skipped demo-006" in r.stdout
