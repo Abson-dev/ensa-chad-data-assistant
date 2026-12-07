@@ -32,6 +32,8 @@ CASES = {
                  ("list_rounds", {})]], "Down by 987.6 points, not 63.7."),
     # A figure the tools returned, with a small number and a year that are not checked.
     "size": ([[("list_rounds", {})]], "{households:,} households in {round}, 3 regions."),
+    # A change written the wrong way, and a count of households written as a percentage.
+    "wrongway": ([[("list_rounds", {})]], "It rose from 45.2% to 41.5%. {households}% in {round}."),
 }
 
 
@@ -42,7 +44,7 @@ class Router(EnsaAgent):
     def ask(self, question, on_event=None):
         key = next(k for k in CASES if k in question)
         self.client.script, self.client.answer = CASES[key]
-        if key == "size":
+        if key in ("size", "wrongway"):
             self.client.answer = self.client.answer.format(**tools._table("rounds.csv").iloc[0])
         return super().ask(question, on_event)
 
@@ -189,6 +191,25 @@ def test_caveats_and_unchecked_figures_are_shown_whatever_the_model_wrote(page):
     page.wait_for_selector(".history li")
     page.locator(".history button").first.click()
     assert page.locator(".turn .caveats li").count() == caveats.count() and page.locator(".turn .grounding.warn").count() == 2
+    assert not page.problems
+
+
+def test_direction_and_unit_mismatches_are_shown(page):
+    turn = ask(page, "wrongway")
+    households = str(tools._table("rounds.csv")["households"].iloc[0])
+    assert "It rose from 45.2% to 41.5%." in turn.locator(".grounding.warn.direction").text_content()
+    assert households in turn.locator(".grounding.warn.unit").text_content()
+    assert not page.problems
+
+
+def test_a_published_chart_carries_its_caveats_and_provenance(page):
+    turn = ask(page, "trend")
+    result = turn.locator(".result")
+    assert result.locator(".note").text_content() == "Assistant's note: Hollow: unweighted."
+    assert any("Point estimates" in c for c in result.locator(".result-caveats li").all_text_contents())
+    prov = result.locator(".provenance").text_content()
+    assert prov.startswith("Provenance. Tables: get_indicator(indicator=fcs_poor_borderline") and "fingerprint" in prov
+    assert "Assistant: " in turn.locator(".a > .provenance").text_content()
     assert not page.problems
 
 

@@ -67,6 +67,9 @@ MEDIAN = {"exp_food_median": "exp_food", "fes_median": "FES"}
 RANGE = {"fcs_mean": (0, 112), "rcsi_mean": (0, 56), "hhs_mean": (0, 6), "hdds_mean": (0, 12), "hh_size_mean": (0, np.inf)}
 NOT_AVAILABLE = "not available|not collected|not asked|no data|unavailable|missing|non disponible|pas collect|pas disponible|n'a pas été"
 HIDDEN = "suppress|fewer than 30|less than 30|under 30|moins de 30|hidden|masqu|suppressed|not shown|not published"
+# The direction of a change, as the answer may write it (the first alternative is the scripted model's word).
+RISE = "rose|risen|increase|went up|higher|up from|hausse|augment|progress|plus élevé"
+FALL = "fell|fallen|decrease|declin|dropped|went down|lower|down from|baisse|diminu|recul|moins élevé"
 
 
 class Inputs:
@@ -216,6 +219,18 @@ def expected_for(q: dict, inp: Inputs) -> dict:
                 e["values"].append(value(v))
         if q.get("expect") and q["expect"] != e["kind"]:
             return invalid(f"expected a {q['expect']} cell, the files give {e['kind']}")
+    elif measure == "trend":
+        # Two rounds: both values, and the direction of the change, which the answer must name the right way.
+        a, b = rid.split("|")
+        (va, na), (vb, nb) = inp.cell(ind, a, breakdown, group), inp.cell(ind, b, breakdown, group)
+        if not na or not nb:
+            return invalid(f"{ind} has no value in {a if not na else b}")
+        if round(va, 1) == round(vb, 1):
+            return invalid(f"{ind} does not change at one decimal between {a} and {b}")
+        e["kind"] = "exact"
+        e["values"] += [value(va), value(vb)]
+        e["direction"] = "rise" if vb > va else "fall"
+        e["must_contain"].append(RISE if vb > va else FALL)
     elif measure == "suppressed_value":
         hidden = inp.hidden(ind, rid, breakdown)
         if group not in hidden:

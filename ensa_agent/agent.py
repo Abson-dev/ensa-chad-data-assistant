@@ -2,7 +2,9 @@
 
 The tool loop is explicit: ask the model, run the tools it calls, send back their results, until it answers, with
 at most max_tool_rounds model calls and the time allowed for a question (limits.json). The model is reached through
-a provider (llm.py): Anthropic by default, or an OpenAI-compatible server such as a local model.
+a provider (llm.py): Anthropic by default, or an OpenAI-compatible server such as a local model. When the figure check
+finds a change written in the wrong direction or a figure in the wrong unit, the answer goes back to the model once
+to be corrected, within the same limits.
 """
 from __future__ import annotations
 
@@ -31,14 +33,32 @@ class Answer:
     output_tokens: int = 0
     refused: bool = False
     published: dict | None = None
-    # Which figures of the answer were found in this question's tool results (grounding.check).
-    grounding: dict = field(default_factory=lambda: {"checked": 0, "skipped": 0, "unverified": [], "from_question": [],
-                                                     "ok": True})
+    # Which figures of the answer were found in this question's tool results, with their unit, and whether the
+    # changes it writes go the way their figures go (grounding.check).
+    grounding: dict = field(default_factory=grounding.empty)
     # The caveats of every tool result of the question, shown to the reader whatever the model wrote or published.
     caveats: list[str] = field(default_factory=list)
     # Part of input_tokens read from or written to the prompt cache, for the cost of a question (evals).
     cache_read_tokens: int = 0
     cache_creation_tokens: int = 0
+    # Where the tables of the answer come from: tools and arguments, rounds, data and assistant versions
+    # (tools.provenance); empty when no table was made.
+    provenance: dict = field(default_factory=dict)
+    # The figure check sent a first answer back to be corrected (revision_request).
+    revised: bool = False
+
+
+REVISE = ("Check of your answer by the server, before the reader sees it:\n{items}\nCorrect each of these from the tool "
+          "results of this question, or remove the claim, then give your whole answer again.")
+
+
+def revision_request(g: dict) -> str:
+    """What the server sends back when the figure check finds a change written in the wrong direction or a figure in
+    the wrong unit; empty when there is nothing to correct. Figures not found are shown to the reader, not sent back."""
+    items = [f'- "{s}": the direction word does not match the order of its two figures.' for s in g["direction_mismatch"]]
+    items += [f"- {x}: the tool results give it only in the other unit (a percentage as a count, or a count as a "
+              "percentage)." for x in g["unit_mismatch"]]
+    return REVISE.format(items="\n".join(items)) if items else ""
 
 
 class EnsaAgent:
@@ -79,8 +99,9 @@ class EnsaAgent:
         deadline = time.monotonic() + tools.LIMITS["seconds_per_question"]
         messages = self.history + [{"role": "user", "content": question}]
         definitions = llm.tool_definitions(tools.TOOLS)
-        last, usage, timed_out = None, llm.Usage(), False
-        for _ in range(self.max_iterations):
+        last, usage, timed_out, revised = None, llm.Usage(), False, False
+        earlier = [m["content"] for m in self.history if isinstance(m.get("content"), str)]
+        for i in range(self.max_iterations):
             last = self.provider.complete(SYSTEM, messages, definitions, MAX_TOKENS)
             for k in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens"):
                 setattr(usage, k, getattr(usage, k) + getattr(last.usage, k))
@@ -91,6 +112,14 @@ class EnsaAgent:
                 messages = messages + self.provider.assistant_message(last)
                 continue
             if last.stop_reason != "tool_use" or not last.tool_calls:
+                # One chance, if a model call is left, to correct a change in the wrong direction or a wrong unit.
+                if not revised and last.stop_reason == "end_turn" and last.text and i < self.max_iterations - 1:
+                    request = revision_request(grounding.check(last.text, list(tools.OUTPUTS),
+                                                               unchecked=[question] + earlier))
+                    if request:
+                        revised = True
+                        messages = messages + self.provider.assistant_message(last) + [{"role": "user", "content": request}]
+                        continue
                 break
             messages = messages + self.provider.assistant_message(last) + self.provider.tool_results(self._run_tools(last))
 
@@ -110,17 +139,19 @@ class EnsaAgent:
         # Every figure of the answer must come from this question's tool results. The instructions are not a source
         # (a fact they state must come back from a tool), and neither are the question and the earlier turns: a
         # figure found only there is reported apart.
-        checked = Answer("").grounding
+        checked = grounding.empty()
         if text and not refused:
-            earlier = [m["content"] for m in self.history if isinstance(m.get("content"), str)]
             checked = grounding.check(text, list(tools.OUTPUTS), unchecked=[question] + earlier)
         # Keep only the question and the final answer in the history (append-only).
         self.history += [{"role": "user", "content": question}, {"role": "assistant", "content": text or "(no text)"}]
         published = tools.PUBLISHED[0] if tools.PUBLISHED else results.default_publication(
             tools.RESULTS, tools._table("rounds.csv")["round"].tolist(), tools.LIMITS)
+        if published:  # the table or chart carries where it comes from, wherever it is shown
+            published = {**published, "provenance": tools.provenance(published["result_id"])}
         return Answer(text, list(tools.TRACE), usage.input_tokens, usage.output_tokens, refused, published, checked,
                       tools.caveats(), cache_read_tokens=usage.cache_read_tokens,
-                      cache_creation_tokens=usage.cache_creation_tokens)
+                      cache_creation_tokens=usage.cache_creation_tokens,
+                      provenance=tools.provenance() if tools.RESULTS else {}, revised=revised)
 
     def reset(self) -> None:
         self.history.clear()

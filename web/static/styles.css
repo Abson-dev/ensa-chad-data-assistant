@@ -95,6 +95,8 @@ table.data tbody tr:nth-child(even) td { background: #F8FAFB; }
 .sources { font-size: .8rem; color: var(--ink-2); }
 .sources summary { cursor: pointer; font-weight: 650; }
 .sources ol { margin: .3rem 0; padding-left: 1.3rem; }
+.provenance { margin: .3rem 0; color: var(--ink-2); font-size: .75rem; overflow-wrap: anywhere; }
+.result-caveats { margin: 0 0 .6rem; padding-left: 1.2rem; color: var(--ink-2); font-size: .78rem; }
 
 /* Question box */
 .ask { display: flex; gap: .6rem; padding: .8rem 1.5rem 1rem; border-top: 1px solid var(--grid); background: var(--bg); }

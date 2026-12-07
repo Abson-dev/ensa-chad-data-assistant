@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ensa_agent import tools  # noqa: E402
+from ensa_agent import provenance, tools  # noqa: E402
 
 # Publishing is for the web app: a shell host shows the table in its answer.
 CLI_TOOLS = {t.name: t for t in tools.TOOLS if t.name != "publish_result"}
@@ -32,6 +32,7 @@ def main(argv: list[str]) -> int:
     if tool is None:
         print(f"Unknown tool '{argv[0]}'. Run: python ensa_cli.py list", file=sys.stderr)
         return 2
+    tools.begin_question()
     args = {}
     for a in argv[1:]:
         if "=" not in a:
@@ -40,6 +41,8 @@ def main(argv: list[str]) -> int:
         k, v = a.split("=", 1)
         args[k] = v
     print(tool.call(args))
+    if tools.RESULTS:  # where the table comes from: name it briefly under the answer
+        print("# " + provenance.line(tools.provenance()))
     return 0
 
 

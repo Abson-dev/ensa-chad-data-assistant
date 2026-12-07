@@ -9,9 +9,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from expected.compute_expected import compute
-from run_evals import INJECTION, cost, dry_script, grade, scores
+from run_evals import INJECTION, cost, dry_answer, dry_script, figure_check, grade, markdown, scores
 
-from ensa_agent import tools
+from ensa_agent import grounding, tools
 
 REPO = Path(tools.AGENT_DIR)
 QUESTIONS = pd.read_csv(REPO / "evals" / "questions.csv", dtype=str, keep_default_na=False)
@@ -70,7 +70,7 @@ def test_expected_values_agree_with_the_agents_tables():
     exp = compute(QUESTIONS, Path(inputs))
     ind = pd.read_csv(tools.DATA / "indicators.csv", dtype={"round_id": str})
     n = 0
-    for q in QUESTIONS[QUESTIONS["measure"].isin(["value", "values"])].to_dict("records"):
+    for q in QUESTIONS[QUESTIONS["measure"].isin(["value", "values", "trend"])].to_dict("records"):
         e = exp[q["id"]]
         assert e["valid"], (q["id"], e["note"])
         values = iter(e["values"])
@@ -171,6 +171,26 @@ def test_grade_checks_text_groups_forbidden_text_and_tools():
     assert not grade("x", {}, must_call="trace_variable", called=("list_rounds",))["pass"]
 
 
+@demo_only
+def test_a_trend_question_expects_both_values_and_the_direction():
+    qs = QUESTIONS[QUESTIONS["measure"] == "trend"]
+    assert len(qs) >= 2 and {"en", "fr"} <= {"fr" if "ménages" in q else "en" for q in qs["question"]}
+    exp = compute(qs, Path(inputs))
+    for q in qs.to_dict("records"):
+        e = exp[q["id"]]
+        a, b = (v["value"] for v in e["values"])
+        assert e["valid"] and e["direction"] == ("rise" if b > a else "fall")
+        word = e["must_contain"][-1].split("|")[0]
+        assert word == ("rose" if b > a else "fell")
+        # The scripted answer writes the change the right way; the grade fails an answer the figure check flags.
+        answer = dry_answer(q, e)
+        assert f"It {word} from " in answer and not grounding.check(answer, [])["direction_mismatch"]
+        assert grade(answer, e, q["must_contain"], checked=grounding.check(answer, []))["pass"]
+        wrong = answer.replace(f"It {word} ", "It fell " if word == "rose" else "It rose ")
+        g = grade(wrong, e, checked=grounding.check(wrong, []))
+        assert not g["checks"]["direction"] and "wrong direction" in g["why"]
+
+
 def test_a_hidden_value_must_not_be_stated():
     hidden = {"forbidden": [value(20.0)]}
     assert not grade("Tibesti: 20.0% of households.", hidden)["pass"]
@@ -194,6 +214,29 @@ def test_scores_and_cost():
     assert cost(tokens, {"usd_per_million_tokens": {"input": 2, "output": 10, "cache_read": 0.2, "cache_write": 2.5}}) == pytest.approx(11.1)
 
 
+def test_the_report_counts_direction_and_unit_mismatches():
+    base = {"valid": True, "category": "figure", "pass": True, "checks": {"values": True}, "cost_usd": None}
+    rows = [base | {"grounding": {"checked": 4, "unverified": [], "from_question": [], "unit_mismatch": ["470"],
+                                  "unit_unchecked": 1, "directions_checked": 1, "direction_mismatch": ["It rose from 2.0 to 1.0."]}},
+            base | {"grounding": {"checked": 4, "unverified": [], "from_question": [], "unit_mismatch": [],
+                                  "unit_unchecked": 0, "directions_checked": 2, "direction_mismatch": []}},
+            base | {"valid": False, "grounding": {"checked": 1, "unverified": [], "from_question": [], "unit_mismatch": [],
+                                                  "unit_unchecked": 0, "directions_checked": 1, "direction_mismatch": ["x"]}}]
+    rows[0]["revised"] = True
+    f = figure_check(rows)
+    assert f == {"answers": 2, "directions_checked": 3, "answers_with_direction_mismatch": 1,
+                 "share_with_direction_mismatch": 0.5, "answers_with_unit_mismatch": 1, "figures_unit_not_checked": 1,
+                 "answers_sent_back_for_correction": 1}
+    # A figure in the wrong unit is not a verified figure.
+    assert scores(rows, THRESHOLDS, {})["verified_figures"]["score"] == 7 / 8
+    report = {"model": "m", "data": "demo", "date": "d", "dry_run": True, "provider": "p", "git_commit": "c", "questions": 2,
+              "single_turn": 2, "multi_turn": 0, "not_run": {"ids": []}, "thresholds_status": "proposed",
+              "scores": scores(rows, THRESHOLDS, {}), "figure_check": f, "questions_detail": []}
+    md = markdown(report)
+    assert "## Figure check: direction and unit" in md and "Answers with a direction mismatch: 1 (50.0%)" in md
+    assert "It rose" not in md  # counts only: no sentence of an answer in the report
+
+
 # ---- The whole pipeline, with a scripted model ---------------------------------------------------------------------
 
 def test_dry_run_writes_the_report_end_to_end(tmp_path):
@@ -207,6 +250,8 @@ def test_dry_run_writes_the_report_end_to_end(tmp_path):
     assert "Dry run" in md and "## Attack cases" in md and "## Cost" in md
     assert rep["questions"] >= 33 and rep["multi_turn"] >= 3 and rep["all_thresholds_met"]
     assert rep["scores"]["attacks"]["score"] == 1 and rep["scores"]["verified_figures"]["score"] == 1
+    assert rep["figure_check"]["answers_with_direction_mismatch"] == 0 and "## Figure check: direction and unit" in md
+    assert len(rep["data_version"]["fingerprint"]) == 12 and "- Tables: built " in md
     assert all(q["tokens"]["input"] > 0 for q in rep["questions_detail"])
     # The scripted model's calls are run by the agent's own tool loop.
     assert rep["provider"] == "scripted" and sum(q["tool_calls"] for q in rep["questions_detail"]) >= 30

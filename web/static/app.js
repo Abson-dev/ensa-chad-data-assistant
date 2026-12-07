@@ -122,10 +122,24 @@
     const g = entry.grounding;
     if (!g || !g.checked) return [];
     // Small whole numbers and years are not checked: say how many, so "all found" does not overstate the check.
-    const skipped = g.skipped ? ` (${g.skipped} not checked: small whole numbers and years).` : ".";
+    // Nor is the unit of a figure found only in a column of unknown unit.
+    const notChecked = [];
+    if (g.skipped) notChecked.push(`${g.skipped} not checked: small whole numbers and years`);
+    if (g.unit_unchecked) notChecked.push(`${g.unit_unchecked} with a unit not checked`);
+    const skipped = notChecked.length ? ` (${notChecked.join("; ")}).` : ".";
     if (g.ok) return [el("p", "grounding ok", (g.checked === 1 ? "The figure of this answer was found in the tool results"
       : `All ${g.checked} figures of this answer were found in the tool results`) + skipped)];
     const out = [];
+    if (g.direction_mismatch && g.direction_mismatch.length) {
+      const p = el("p", "grounding warn direction", `The direction does not match the figures, check before use: ${g.direction_mismatch.map((s) => `“${s}”`).join(" ")}`);
+      p.title = "The sentence says the value rose (or fell) but its first figure is higher (or lower) than its second, or equal.";
+      out.push(p);
+    }
+    if (g.unit_mismatch && g.unit_mismatch.length) {
+      const p = el("p", "grounding warn unit", `Wrong unit, check before use: ${g.unit_mismatch.join(", ")} (a percentage found only as a count in the tool results, or a count found only as a percentage).`);
+      p.title = "The figure is in the tool results, but not in the unit the answer gives it.";
+      out.push(p);
+    }
     if (g.unverified && g.unverified.length) {
       const p = el("p", "grounding warn", `Not found in the tool results, check before use: ${g.unverified.join(", ")}.`);
       p.title = "The assistant must take every figure from its tools. These were not found there, at the precision written.";
@@ -137,6 +151,22 @@
       out.push(p);
     }
     return out;
+  }
+
+  // Where an answer or a published table comes from (ensa_agent/provenance.py): names, dates, hashes, versions.
+  function day(stamp) { return stamp ? String(stamp).slice(0, 10) : "unknown"; }
+  function span(rounds) { return rounds.length <= 3 ? rounds.join(", ") : `${rounds[0]} to ${rounds[rounds.length - 1]} (${rounds.length} rounds)`; }
+  function provenance(p) {
+    if (!p || !p.data) return null;
+    const parts = [];
+    if (p.tables && p.tables.length) parts.push("Tables: " + p.tables.map((t) => `${t.tool}(${Object.entries(t.args || {}).map(([k, v]) => `${k}=${v}`).join(", ")})`).join("; "));
+    if (p.rounds && p.rounds.length) parts.push("Rounds: " + span(p.rounds));
+    const d = p.data, a = p.assistant || {};
+    parts.push(`Data: ${d.mode}, built ${day(d.built_at)} from the pipeline run of ${day(d.pipeline_run)}, Stata check ${day(d.stata_checked_at)}, fingerprint ${d.fingerprint}`);
+    parts.push(`Assistant: ${a.version}, commit ${a.commit}`);
+    const e = el("p", "provenance", "Provenance. " + parts.join(". ") + ".");
+    e.title = "Where these figures come from: the tool calls, the rounds, the build of the tables and the version of the assistant.";
+    return e;
   }
 
   // The caveats every tool stored with its result, sent by the server whatever the model wrote or published.
@@ -168,13 +198,24 @@
           r.append(c);
           requestAnimationFrame(() => window.ensaChart.draw(c, pub).catch(() => c.replaceWith(el("p", "error", "The chart could not be drawn; the table below has the figures."))));
         }
-        if (pub.note) r.append(el("p", "note", pub.note));
+        // The note is the assistant's own words (its figures are checked when it publishes); the caveats below it
+        // come from the tool that made the table.
+        if (pub.note) r.append(el("p", "note", "Assistant's note: " + pub.note));
+        if (pub.caveats && pub.caveats.length) {
+          const ul = el("ul", "result-caveats");
+          pub.caveats.forEach((c) => ul.append(el("li", "", c)));
+          r.append(ul);
+        }
         r.append(table(pub));
+        const rp = provenance(pub.provenance);
+        if (rp) r.append(rp);
         a.append(r);
       }
       a.append(...grounding(entry));
       const cav = caveats(entry);
       if (cav) a.append(cav);
+      const prov = provenance(entry.provenance);
+      if (prov) a.append(prov);
       a.append(sources(entry));
     }
     turn.append(a);
@@ -234,7 +275,7 @@
           const ev = JSON.parse(line.slice(6));
           if (ev.type === "tool") { steps.append(el("li", "", `${ev.tool} ${Object.values(ev.args || {}).join(" · ")}`)); $("tool-count").textContent = Number($("tool-count").textContent) + 1; }
           if (ev.type === "answer") Object.assign(entry, { text: ev.text, published: ev.published, tool_calls: ev.tool_calls,
-            grounding: ev.grounding, caveats: ev.caveats });
+            grounding: ev.grounding, caveats: ev.caveats, provenance: ev.provenance });
           if (ev.type === "error") entry.error = ev.message;
         }
       }
