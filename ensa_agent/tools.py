@@ -8,7 +8,8 @@ result id that publish_result can show to the reader, with the caveats that go
 with it (unweighted rounds, suppressed cells, seasons, ...): the reader sees
 those whatever the model writes. What each tool returns is kept in OUTPUTS, with
 the unit of the columns of its table (a percentage or a count), so the answer's
-figures can be checked against it (grounding.py).
+figures can be checked against it (grounding.py). provenance() says where the
+tables of a question come from (provenance.py).
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ import pandas as pd
 from anthropic import beta_tool
 
 from . import agreement, grounding, masking
+from . import provenance as prov
 from . import results as res
 
 AGENT_DIR = Path(__file__).resolve().parents[1]
@@ -737,6 +739,16 @@ def publish_result(result_id: str, chart: str = "table", x: str = "", y: str = "
     stored = RESULTS.get(result_id.strip())
     if stored is None:
         return f"Unknown result_id '{result_id}'. Available: {list(RESULTS) or 'none yet'}."
+    # The title and the note are free text shown with the table: a figure in them must come from this question's
+    # tool results, in the right unit and the right direction, as in the answer.
+    said = " ".join(t for t in (title, note) if t and t.strip())
+    if said:
+        g = grounding.check(said, list(OUTPUTS))
+        bad = g["unverified"] + g["unit_mismatch"]
+        if bad or g["direction_mismatch"]:
+            what = ", ".join(bad) if bad else "a change in the wrong direction"
+            return (f"Not published: the title or note states {what}, which the tool results of this question do not "
+                    "support. Remove it, or keep the note to a caveat from the tools.")
     round_order = _table("rounds.csv")["round"].tolist()
     try:
         published = res.build_publication(stored, chart, x, y, series, title, note, round_order, LIMITS)
@@ -748,6 +760,20 @@ def publish_result(result_id: str, chart: str = "table", x: str = "", y: str = "
 
 def build_info() -> dict:
     return json.loads((DATA / "build_info.json").read_text(encoding="utf-8"))
+
+
+def provenance(result_id: str = "") -> dict:
+    """Where the tables of this question come from (or one of them, result_id): the tool and arguments of each, the
+    rounds covered, the version of the data and of the assistant. Names, dates, hashes and versions only."""
+    stored = [RESULTS[result_id]] if result_id else list(RESULTS.values())
+    r = _table("rounds.csv")
+    labels = dict(zip(r["round_id"].astype(str), r["round"].astype(str), strict=False))
+    tables = [{"result_id": s["id"], "tool": s["tool"], "args": s["args"],
+               "rounds": prov.rounds(s["rows"], s["args"], labels)} for s in stored]
+    covered = {x for t in tables for x in t["rounds"]}
+    order = list(labels.values())
+    return {"tables": tables, "rounds": [x for x in order if x in covered] + sorted(covered - set(order)),
+            "data": prov.data(DATA), "assistant": prov.assistant()}
 
 
 TOOLS = [list_indicators, list_rounds, dataset_overview, get_indicator, compare_rounds, rank_regions, relate_indicators,

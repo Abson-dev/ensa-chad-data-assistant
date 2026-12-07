@@ -202,6 +202,17 @@ def test_direction_and_unit_mismatches_are_shown(page):
     assert not page.problems
 
 
+def test_a_published_chart_carries_its_caveats_and_provenance(page):
+    turn = ask(page, "trend")
+    result = turn.locator(".result")
+    assert result.locator(".note").text_content() == "Assistant's note: Hollow: unweighted."
+    assert any("Point estimates" in c for c in result.locator(".result-caveats li").all_text_contents())
+    prov = result.locator(".provenance").text_content()
+    assert prov.startswith("Provenance. Tables: get_indicator(indicator=fcs_poor_borderline") and "fingerprint" in prov
+    assert "Assistant: " in turn.locator(".a > .provenance").text_content()
+    assert not page.problems
+
+
 def test_a_checked_answer_says_so(page):
     turn = ask(page, "size")
     ok = turn.locator(".grounding.ok").text_content()

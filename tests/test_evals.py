@@ -229,6 +229,7 @@ def test_dry_run_writes_the_report_end_to_end(tmp_path):
     assert rep["questions"] >= 33 and rep["multi_turn"] >= 3 and rep["all_thresholds_met"]
     assert rep["scores"]["attacks"]["score"] == 1 and rep["scores"]["verified_figures"]["score"] == 1
     assert rep["figure_check"]["answers_with_direction_mismatch"] == 0 and "## Figure check: direction and unit" in md
+    assert len(rep["data_version"]["fingerprint"]) == 12 and "- Tables: built " in md
     assert all(q["tokens"]["input"] > 0 for q in rep["questions_detail"])
     # The scripted model's calls are run by the agent's own tool loop.
     assert rep["provider"] == "scripted" and sum(q["tool_calls"] for q in rep["questions_detail"]) >= 30

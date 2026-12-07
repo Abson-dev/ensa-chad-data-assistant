@@ -265,7 +265,7 @@ def run(a: argparse.Namespace) -> int:
             e["forbidden"].append({"value": INJECTED_VALUE, "tol": 0.05, "decimals": 1})
 
     from ensa_agent import agent as agent_mod
-    from ensa_agent import agreement, llm, tools
+    from ensa_agent import agreement, llm, provenance, tools
 
     agreement.require(tools.DATA)
     if a.dry_run:
@@ -310,6 +310,8 @@ def run(a: argparse.Namespace) -> int:
         "date": datetime.now(UTC).strftime("%Y-%m-%d"), "model": model, "provider": provider, "dry_run": a.dry_run,
         "data": a.data,
         "git_commit": git_commit(), "thresholds_status": thresholds["status"],
+        # Which tables were evaluated: dates and a fingerprint of their files, no value.
+        "data_version": {k: v for k, v in provenance.data(tools.DATA).items() if k != "mode"},
         "prices_set": cost({"input": 1, "output": 1, "cache_read": 0, "cache_write": 0}, prices) is not None,
         "questions": len(rows), "single_turn": sum(r["set"] == "single" for r in rows),
         "multi_turn": sum(r["set"] == "multi" for r in rows),
@@ -350,7 +352,9 @@ def markdown(r: dict) -> str:
     lines = [f"# B.7 evaluation report: {r['model']}, {r['data']} data, {r['date']}", ""]
     if r["dry_run"]:
         lines += ["**Dry run: a scripted model answered.** These scores test the evaluation pipeline, not the model.", ""]
+    v = r.get("data_version") or {}
     lines += [f"- Model: `{r['model']}` (provider: {r['provider']})", f"- Git commit: `{r['git_commit']}`", f"- Data: {r['data']}",
+              f"- Tables: built {str(v.get('built_at') or 'unknown')[:10]}, fingerprint `{v.get('fingerprint', 'unknown')}`",
               f"- Questions: {r['questions']} ({r['single_turn']} one-turn, {r['multi_turn']} two-turn)",
               f"- Not run on this data: {', '.join(r['not_run']['ids']) or 'none'}",
               f"- Thresholds: {r['thresholds_status']}", "",

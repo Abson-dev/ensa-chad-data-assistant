@@ -44,6 +44,7 @@ Researchers and analysts who work with these surveys (IFPRI team and partners), 
 | Read-only tools over `data/` only | [`ensa_agent/tools.py`](../ensa_agent/tools.py) |
 | Published tables and charts checked by the server (no line joining February to October, no duplicate rows) | [`ensa_agent/results.py`](../ensa_agent/results.py) |
 | Caveats stored with each tool result and shown under every answer | `tools.py`, web app, `ask.py` |
+| Where each answer and published table comes from (tools, rounds, data build and fingerprint, assistant version), shown under it | [`ensa_agent/provenance.py`](../ensa_agent/provenance.py) |
 | Every figure of the answer looked for in the question's tool results, with its unit (percentage or count), and the direction of a change written "from X to Y" checked against its figures | [`ensa_agent/grounding.py`](../ensa_agent/grounding.py) |
 | Limits per question: tool rounds, time, rows | [`limits.json`](../limits.json) |
 | Password, local-only default, Content-Security-Policy | [`web/app.py`](../web/app.py), [SECURITY.md](../SECURITY.md) |

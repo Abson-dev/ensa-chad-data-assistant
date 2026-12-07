@@ -1,8 +1,9 @@
-"""Turn a tool result into what the reader sees: rows, a checked chart choice and the sources.
+"""Turn a tool result into what the reader sees: rows, a checked chart choice, the caveats and the sources.
 
 The model only names columns and a chart type. This module checks them against the rows and refuses a
 chart the data cannot support; the browser draws the chart from this checked description, so nothing
-the model writes runs as code.
+the model writes runs as code. The caveats of the table come from the tool that made it, not from the model,
+and are shown with the table and the chart; the agent adds where the table comes from (provenance).
 """
 from __future__ import annotations
 
@@ -87,7 +88,7 @@ def build_publication(stored: dict, chart: str, x: str, y: str, series: str, tit
             spec["x_order"] = [r for r in round_order if r in set(df["round"])]
     return {"result_id": stored["id"], "title": (title or stored["title"]).strip()[:160], "note": (note or "").strip()[:300],
             "columns": list(df.columns), "rows": records(df), "row_count": len(df), "chart": spec,
-            "source": {"tool": stored["tool"], "args": stored["args"]}}
+            "source": {"tool": stored["tool"], "args": stored["args"]}, "caveats": list(stored.get("caveats", []))}
 
 
 def default_publication(results: dict, round_order: list[str], limits: dict) -> dict | None:

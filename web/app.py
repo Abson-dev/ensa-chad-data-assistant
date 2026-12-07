@@ -151,7 +151,7 @@ def create_app(password: str = "", agent_factory: Callable = default_agent_facto
                 a = agent.ask(question, on_event=events.put)
                 events.put({"type": "answer", "text": a.text, "published": a.published, "tool_calls": a.tool_calls,
                             "input_tokens": a.input_tokens, "output_tokens": a.output_tokens, "refused": a.refused,
-                            "grounding": a.grounding, "caveats": a.caveats})
+                            "grounding": a.grounding, "caveats": a.caveats, "provenance": a.provenance})
             except Exception as e:  # shown to the user, without internals
                 events.put({"type": "error", "message": friendly_error(e)})
             finally:

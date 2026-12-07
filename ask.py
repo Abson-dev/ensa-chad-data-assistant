@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import anthropic  # noqa: E402
 
-from ensa_agent import agreement, llm, tools  # noqa: E402
+from ensa_agent import agreement, llm, provenance, tools  # noqa: E402
 from ensa_agent.agent import MODEL, EnsaAgent  # noqa: E402
 
 
@@ -50,7 +50,9 @@ def show(answer, sources: bool) -> None:
         print(f"The direction does not match the figures, check before use: \"{sentence}\"")
     if answer.caveats:
         print("Caveats:\n" + "\n".join(f"  - {c}" for c in answer.caveats))
-    if g["checked"] or answer.caveats:
+    if answer.provenance:
+        print(provenance.line(answer.provenance))
+    if g["checked"] or answer.caveats or answer.provenance:
         print()
     if sources and answer.tool_calls:
         print("Sources (tool calls):")

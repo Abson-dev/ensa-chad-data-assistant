@@ -39,6 +39,9 @@ class Answer:
     # Part of input_tokens read from or written to the prompt cache, for the cost of a question (evals).
     cache_read_tokens: int = 0
     cache_creation_tokens: int = 0
+    # Where the tables of the answer come from: tools and arguments, rounds, data and assistant versions
+    # (tools.provenance); empty when no table was made.
+    provenance: dict = field(default_factory=dict)
 
 
 class EnsaAgent:
@@ -118,9 +121,12 @@ class EnsaAgent:
         self.history += [{"role": "user", "content": question}, {"role": "assistant", "content": text or "(no text)"}]
         published = tools.PUBLISHED[0] if tools.PUBLISHED else results.default_publication(
             tools.RESULTS, tools._table("rounds.csv")["round"].tolist(), tools.LIMITS)
+        if published:  # the table or chart carries where it comes from, wherever it is shown
+            published = {**published, "provenance": tools.provenance(published["result_id"])}
         return Answer(text, list(tools.TRACE), usage.input_tokens, usage.output_tokens, refused, published, checked,
                       tools.caveats(), cache_read_tokens=usage.cache_read_tokens,
-                      cache_creation_tokens=usage.cache_creation_tokens)
+                      cache_creation_tokens=usage.cache_creation_tokens,
+                      provenance=tools.provenance() if tools.RESULTS else {})
 
     def reset(self) -> None:
         self.history.clear()

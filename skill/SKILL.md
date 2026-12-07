@@ -25,7 +25,7 @@ python ensa_cli.py relate_indicators indicator_x=fcs_poor_borderline indicator_y
 
 The tables come from `python build_agent_data.py`. If a tool says a table is missing, ask the user to build it after the pipeline and the Stata check.
 
-There is no `publish_result` in a shell: show the relevant rows as a table in your answer.
+There is no `publish_result` in a shell: show the relevant rows as a table in your answer. A tool that returns a table ends with a `# Provenance.` line (tool and arguments, rounds, data version and fingerprint, assistant version): end your answer with a one-line source built from it, for example "Source: get_indicator, Oct 2023 to Oct 2025, real data built on <date>, tables <fingerprint>".
 
 ## Mapping a new round
 
