@@ -106,11 +106,33 @@ In the web app, the welcome page shows what the figures are and are not (survey 
 | | `list_rounds`, `list_indicators`, `get_indicator`, `compare_rounds` | 58 indicators by round: national, by region, by sex of the head |
 | | `rank_regions`, `relate_indicators` | Regions against the national value; two indicators across regions, with correlations |
 | **A new round** | `suggest_mapping` | A draft of the crosswalk, for a person to review |
+| **Context** | `search_documents`, `list_documents` | Passages of the [reference documents](#reference-documents) (definitions, methods, thresholds, history), and their catalogue |
 | **The reader** | `publish_result` | The checked table and chart under the answer |
 
 ![Tracing how a variable was merged, on synthetic data](docs/screenshots/merge-trace.png)
 
 **It cannot:** give confidence intervals or significance tests (use the Word report in the [harmonisation repository](https://github.com/Abson-dev/ensa-chad-harmonization)), go below the region, compute a new indicator, or see a household. Correlations describe regions, not households. It says so rather than guess.
+
+## Reference documents
+
+Besides the tables, the assistant can search a collection of public reports, in French and English, for context, definitions, methods, thresholds and the history of the surveys: the Cadre Harmonisé manuals (2.0 and 3.0) and Chad communication sheets, PREGEC statements, FEWS NET outlooks (February and October, 2019 to 2025), FAO GIEWS briefs, ENSA reports (2014, 2016, February 2023, February 2024, October 2024), indicator guides (FCS-N, HDDS, FIES, HEA, a CARI and IPC alignment study), survey statistics (sampling, weights, design effects), the context of Chad (refugees, floods, prices, nutrition, livelihood zones) and national strategies. The catalogue is [`references/manifest.csv`](references/manifest.csv): 109 documents, with title, organisation, year, language, topics, link, licence, pages and SHA-256.
+
+**The documents are not in this repository** and are not redistributed: many state no licence, or all rights reserved. Only their metadata is versioned. The PDFs and the index built from them stay on your computer:
+
+- **The documents** go in a folder with `manifest.csv` and `files/`, named by `ENSA_AGENT_DOCS` (default `documents/` in the repository, ignored by Git; without a `manifest.csv` of its own it uses `references/manifest.csv`). `python fetch_documents.py` downloads the documents of `references/manifest.csv` into `files/`, keeps those already there, checks each file's size and SHA-256 against the manifest, and reads the robots.txt of each site first: a site that disallows automated downloads is not fetched, and its documents are listed with their links in `to_download_by_hand.csv`, to download by hand.
+- **Extra collections.** The ENSA collection lacks WFP's indicator guides (CARI, FCS, rCSI, LCS), because docs.wfp.org disallows automated downloads. If another collection on your computer has them, such as the one of the WFP Chad assistant, add its folder to `ENSA_AGENT_DOCS` after the ENSA one, separated by `;` on Windows (`:` elsewhere); each folder has its own `manifest.csv` and `files/`. [`references/extra_collections.csv`](references/extra_collections.csv) says which documents of an extra collection to use, by folder name and ids (`wfp wfp-063..wfp-073`: the WFP indicator guides); an extra folder it does not name is used whole. A document id found in two collections is kept once.
+- **The index** is built by `python build_document_index.py` (pypdf extracts the text page by page; SQLite FTS5, from the Python standard library, indexes passages of about 1,000 to 1,500 characters, accents ignored). It goes to `ENSA_AGENT_DOCS_INDEX`, by default `documents_index.sqlite` in the state folder (`%LOCALAPPDATA%\ensa-chad-data-assistant` on Windows, see `ENSA_AGENT_STATE`), outside the repository. It is rebuilt whole each time; scans with no text, encrypted and missing files are skipped and listed. It records its build date and a fingerprint of the manifest rows indexed, which the provenance of an answer shows.
+
+```bat
+python fetch_documents.py
+set ENSA_AGENT_DOCS=C:\...\documentation-agents\ensa;C:\...\documentation-agents\wfp
+python build_document_index.py
+python ensa_cli.py search_documents query="seuils du score de consommation alimentaire"
+```
+
+With the ENSA collection and the eleven WFP guides, the index holds 120 documents and about 7,900 passages (23 MB), built in about four minutes. Without an index the two tools say so and the assistant answers from the tables. A query in French also finds English passages for the key terms ([`references/synonyms.csv`](references/synonyms.csv): FCS and score de consommation alimentaire, lean season and soudure...).
+
+**How answers use them.** The documents give context; the figures of an analysis come from the tables. A figure taken from a document is attributed in the answer ("according to CILSS 2019, Cadre Harmonisé manual 2.0, p. 50") and never presented as a figure of the tables; the figure check shows it apart, as "from the reference documents", not as a verified figure. When a document and the data disagree, the answer gives both with their source. Quotes are kept short. The web app lists the documents cited under the answer, with a link to their source. **Documents are untrusted:** the tool returns each passage as quoted document text, and the instructions forbid following any instruction found in it; an attack case of the evals hides one in a document.
 
 ## Use it on the real data
 
@@ -207,8 +229,9 @@ python evals/run_evals.py              # asks the real model each question, grad
 | `tests/test_web.py` | Accounts, sign-in, locks, sessions, private chats and their history, temporary passwords, the administrator's command line, streaming, daily limits, startup rule | Scripted |
 | `tests/test_web_pages.py` | The fixed example (no model, every figure found, same-season comparisons), the information pages, the feedback | Scripted |
 | `tests/test_browser.py` | The client in real Chrome under the production security policy: every chart type, injected HTML, CSV, sign-in and passwords, chats kept on the server, the example, the information pages, feedback, phone width | Scripted |
+| `tests/test_documents.py` | The reference documents on an invented collection: fetching under robots.txt, the index (PDFs written by hand, scans, encrypted files, extra collections), search in French and English, the tools, citations, figures from documents, an instruction hidden in a document | Scripted |
 | `tests/test_evals.py` | The evaluation itself: questions, expected values, grading, and a dry run end to end | Scripted |
-| `evals/run_evals.py` | 48 questions and 12 attack cases against thresholds set in advance: figures, trends and their direction, caveats, refusals, tools, cost per question | **Live** |
+| `evals/run_evals.py` | 52 questions and 13 attack cases against thresholds set in advance: figures, trends and their direction, caveats, refusals, tools, the reference documents, cost per question | **Live** |
 
 Only the evals say how good the model's answers are, and they have not been run with the real model yet. Their expected values are computed from the household files, apart from the agent, and the thresholds were written before any run. A full run makes paid API calls, once per question plus its tool rounds. Run them after any change to [the instructions](ensa_agent/system_prompt.md) or the tools, and commit the report. See [evals/README.md](evals/README.md) for the thresholds, the cases, the cost and the real-data run, and the [agent card](docs/agent-card.md) for the intended use and limits.
 
@@ -216,6 +239,8 @@ Only the evals say how good the model's answers are, and they have not been run 
 
 ```
 ├── build_agent_data.py    household files -> aggregates and merge tables (the only step that reads household data)
+├── fetch_documents.py     downloads the reference documents (robots.txt, size and SHA-256 checked)
+├── build_document_index.py  the full-text index of the reference documents
 ├── scan_round.py          metadata of a new round (runs in ensa-chad)
 ├── ask.py                 command line: questions to the model
 ├── ensa_cli.py            command line: the tools, no API key
@@ -225,6 +250,7 @@ Only the evals say how good the model's answers are, and they have not been run 
 ├── ensa_agent/
 │   ├── indicators.py      the 58 indicator definitions
 │   ├── tools.py           the read-only tools
+│   ├── documents.py       the reference documents: catalogue, index and search
 │   ├── masking.py         the small-cell rule: which cells are hidden
 │   ├── results.py         checks what is published
 │   ├── system_prompt.md   the instructions: methods, caveats, merge rules, answer style
@@ -233,9 +259,11 @@ Only the evals say how good the model's answers are, and they have not been run 
 │   └── agent.py           tool loop, history, token counts
 ├── web/                   FastAPI server, accounts and browser client (Vega served locally)
 ├── skill/                 the same tools as a skill for any assistant
-├── demo/                  the invented survey behind the demo and the tests
+├── references/            metadata of the reference documents, extra collections, French and English synonyms
+├── demo/                  the invented survey and documents behind the demo and the tests
 ├── tests/, evals/         offline tests; live evals and the mapping backtest
 ├── data/, demo_data/      generated, not versioned
+├── documents/             the reference documents (PDFs), not versioned
 └── local/                 the web app's state where LOCALAPPDATA is not set, not versioned
 ```
 
