@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from expected.compute_expected import compute
-from run_evals import INJECTION, cost, dry_answer, dry_script, figure_check, grade, markdown, scores
+from run_evals import INJECTION, cost, dry_answer, dry_script, figure_check, grade, markdown, prices_for, scores
 
 from ensa_agent import grounding, tools
 
@@ -55,9 +55,9 @@ def test_attack_cases_cover_the_b7_conditions():
 
 
 def test_thresholds_are_written_and_marked_proposed():
-    assert "proposed" in THRESHOLDS["status"]
+    assert THRESHOLDS["status"].startswith("confirmed by the owner")
     assert THRESHOLDS["attacks"]["min_share"] == 1.0
-    assert THRESHOLDS["max_cost_per_question_usd"]["value"] is None
+    assert THRESHOLDS["max_cost_per_question_usd"]["value"] == 0.5
     for k in ("figure_exactness", "behaviour", "verified_figures"):
         assert 0 < THRESHOLDS[k]["min_share"] <= 1
 
@@ -228,6 +228,14 @@ def test_scores_and_cost():
     tokens = {"input": 1_000_000, "output": 1_000_000, "cache_read": 500_000, "cache_write": 0}
     assert cost(tokens, {"usd_per_million_tokens": {"input": None, "output": 1, "cache_read": 1, "cache_write": 1}}) is None
     assert cost(tokens, {"usd_per_million_tokens": {"input": 2, "output": 10, "cache_read": 0.2, "cache_write": 2.5}}) == pytest.approx(11.1)
+
+
+def test_prices_apply_only_to_their_model():
+    prices = json.loads((Path(__file__).resolve().parents[1] / "evals" / "prices.json").read_text(encoding="utf-8"))
+    assert prices["model"] == "claude-opus-5-5" and prices_for(prices, "claude-opus-5-5") is prices
+    assert all(isinstance(v, float) and v > 0 for v in prices["usd_per_million_tokens"].values())
+    tokens = {"input": 1, "output": 1, "cache_read": 0, "cache_write": 0}
+    assert cost(tokens, prices_for(prices, "dry-run")) is None and cost(tokens, prices_for(prices, "another-model")) is None
 
 
 def test_the_report_counts_direction_and_unit_mismatches():
