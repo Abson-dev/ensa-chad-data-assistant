@@ -83,6 +83,10 @@ The model chooses which tools to call and which columns and chart type to show. 
 
 Anyone can also run the tools directly with `python ensa_cli.py`, with no API key.
 
+In the web app, the side bar also gives:
+
+- **See an example**: a fixed answer the server writes from the tables, through the same tools, with no model: the trend of poor or borderline food consumption, each round compared with rounds of the same season, with its chart, caveats, check of the figures, provenance and tool calls. It needs no API key, costs nothing and does not count against the daily limit.
+
 ## What it can answer
 
 | About | Tool | Gives |
@@ -195,6 +199,7 @@ python evals/run_evals.py              # asks the real model each question, grad
 | `tests/test_tools.py` | Every tool, including its error messages | No |
 | `tests/test_publish_and_loop.py` | Chart checks and the agent loop, through the real tools with [scripted replies](tests/scripted_model.py) | Scripted |
 | `tests/test_web.py` | Accounts, sign-in, locks, sessions, temporary passwords, the administrator's command line, streaming, daily limits, startup rule | Scripted |
+| `tests/test_web_pages.py` | The fixed example: no model, every figure found, same-season comparisons | No |
 | `tests/test_browser.py` | The client in real Chrome under the production security policy: every chart type, injected HTML, CSV, history, phone width | Scripted |
 | `tests/test_evals.py` | The evaluation itself: questions, expected values, grading, and a dry run end to end | Scripted |
 | `evals/run_evals.py` | 48 questions and 12 attack cases against thresholds set in advance: figures, trends and their direction, caveats, refusals, tools, cost per question | **Live** |
@@ -218,6 +223,7 @@ Only the evals say how good the model's answers are, and they have not been run 
 │   ├── results.py         checks what is published
 │   ├── system_prompt.md   the instructions: methods, caveats, merge rules, answer style
 │   ├── llm.py             model providers: Anthropic, OpenAI-compatible
+│   ├── example.py         the fixed example, written from the tables with no model
 │   └── agent.py           tool loop, history, token counts
 ├── web/                   FastAPI server, accounts and browser client (Vega served locally)
 ├── skill/                 the same tools as a skill for any assistant

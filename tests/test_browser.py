@@ -250,3 +250,13 @@ def test_a_checked_answer_says_so(page):
     ok = turn.locator(".grounding.ok").text_content()
     assert "was found in the tool results" in ok and "(2 not checked: small whole numbers and years)" in ok
     assert turn.locator(".grounding.warn").count() == 0
+
+
+def test_the_example_opens_from_the_side_bar_without_a_model(page):
+    page.locator(".side-nav [data-open=example]").click()
+    turn = page.locator(".turn").last
+    turn.locator(".chart svg").first.wait_for(timeout=10000)
+    assert turn.locator(".example-tag").count() == 1 and turn.locator(".grounding.ok").count() == 1
+    assert "Model: none (fixed example)" in turn.locator(".a > .provenance").text_content()
+    assert page.locator(".history li").count() == 1 and page.locator("#tool-count").text_content() == "4"
+    assert not page.problems and not page.outside

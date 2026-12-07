@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -177,6 +178,26 @@ def create_app(accounts: Accounts | None = None, agent_factory: Callable = defau
         return {"locked": False, "user": u, "has_api_key": bool(os.environ.get("ANTHROPIC_API_KEY")),
                 "data": info, "tools": [t.name for t in tools.TOOLS], "limits": tools.LIMITS, "usage": accounts.usage(u)}
 
+    # ---- The fixed example -----------------------------------------------------------------------------------
+
+    @app.post("/api/example")
+    def example(request: Request):
+        """A fixed answer written by the server from the tables (no model, no API key, no cost, not counted)."""
+        user_of(request)
+        if not busy.acquire(blocking=False):
+            raise HTTPException(429, "Another question is running. Try again in a moment.")
+        try:
+            from ensa_agent import example as fixed
+            turn = json.loads(json.dumps(fixed.build(), ensure_ascii=False, default=str))
+        except FileNotFoundError:
+            raise HTTPException(503, "The agent's tables are not built: run python build_agent_data.py.") from None
+        except agreement.AgreementError as e:
+            raise HTTPException(503, str(e)) from None
+        finally:
+            busy.release()
+        turn["at"] = datetime.now(UTC).isoformat(timespec="seconds")
+        return {"turn": turn}
+
     # ---- Questions -------------------------------------------------------------------------------------------
 
     @app.post("/api/chat/stream")
@@ -189,7 +210,7 @@ def create_app(accounts: Accounts | None = None, agent_factory: Callable = defau
             raise HTTPException(429, "Another question is running. Try again in a moment.")
         if refusal := accounts.take_question(u):
             busy.release()
-            raise HTTPException(429, refusal)
+            raise HTTPException(429, refusal + " The fixed example still works.")
         events: queue.Queue = queue.Queue()
 
         def work():

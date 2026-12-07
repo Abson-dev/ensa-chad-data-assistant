@@ -123,3 +123,10 @@ button.link:hover { color: var(--navy); }
 .account button { padding: 0; background: none; border: 0; color: var(--navy-text); font-size: .76rem; text-decoration: underline; text-underline-offset: 2px; }
 .account button:hover { color: #fff; }
 @media (max-width: 760px) { .account .who { display: none; } }
+
+/* The side bar's links: the example and the information pages */
+.side-nav { display: flex; flex-direction: column; gap: .15rem; border-top: 1px solid var(--navy-2); padding-top: .6rem; }
+.side-nav button { padding: .35rem .55rem; background: transparent; color: var(--navy-text); border: 0; border-radius: 6px; text-align: left; font-size: .82rem; }
+.side-nav button:hover { background: var(--navy-2); color: #fff; }
+.example-tag { margin: .4rem 0 0; color: var(--muted); font-size: .76rem; text-align: right; }
+@media (max-width: 760px) { .side-nav { display: none; } }

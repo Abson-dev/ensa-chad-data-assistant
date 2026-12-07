@@ -164,6 +164,7 @@
     const d = p.data, a = p.assistant || {};
     parts.push(`Data: ${d.mode}, built ${day(d.built_at)} from the pipeline run of ${day(d.pipeline_run)}, Stata check ${day(d.stata_checked_at)}, fingerprint ${d.fingerprint}`);
     parts.push(`Assistant: ${a.version}, commit ${a.commit}`);
+    if (p.model) parts.push(`Model: ${p.model}`);
     const e = el("p", "provenance", "Provenance. " + parts.join(". ") + ".");
     e.title = "Where these figures come from: the tool calls, the rounds, the build of the tables and the version of the assistant.";
     return e;
@@ -183,6 +184,7 @@
   function renderTurn(entry) {
     const turn = el("article", "turn");
     turn.append(el("div", "q", entry.question));
+    if (entry.example) turn.append(el("p", "example-tag", "Example · written by the server from the tables, no model"));
     const a = el("div", "a");
     if (entry.error) a.append(el("p", "error", entry.error));
     else {
@@ -250,7 +252,8 @@
     running = true;
     $("send").disabled = true;
     $("welcome").hidden = true;
-    const history = current.turns.flatMap((t) => (t.error ? [] : [{ role: "user", content: t.question }, { role: "assistant", content: t.text || "(no text)" }]));
+    // The fixed example is not the model's answer: it is not sent back as history.
+    const history = current.turns.flatMap((t) => (t.error || t.example ? [] : [{ role: "user", content: t.question }, { role: "assistant", content: t.text || "(no text)" }]));
     const live = el("article", "turn");
     live.append(el("div", "q", question));
     const steps = el("ol", "steps");
@@ -294,6 +297,30 @@
     $("thread").lastElementChild.scrollIntoView({ block: "start" });
   }
 
+  // The fixed example: a new chat holding one answer written by the server, at no cost.
+  async function showExample() {
+    if (running) return;
+    running = true;
+    let turn;
+    try {
+      const res = await fetch("/api/example", { method: "POST" });
+      if (res.status === 401) { running = false; boot(); return; }
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.detail || `The server answered ${res.status}.`);
+      turn = j.turn;
+    } catch (e) {
+      turn = { question: "Example", error: e.message, tool_calls: [], example: true };
+    }
+    current = { title: "Example: " + turn.question.slice(0, 50), turns: [turn] };
+    if (!turn.error) { chats.unshift(current); save(); }
+    running = false;
+    paintAll();
+  }
+
+  function open(kind) {
+    if (kind === "example") showExample();
+  }
+
   function show(id) { ["lock", "change", "app"].forEach((x) => { $(x).hidden = x !== id; }); }
 
   // The password form: required while the password is temporary, optional from the side bar.
@@ -330,6 +357,7 @@
     paintAll();
   }
 
+  document.querySelectorAll("[data-open]").forEach((b) => { b.onclick = () => open(b.dataset.open); });
   $("ask").addEventListener("submit", (e) => { e.preventDefault(); const q = $("question").value.trim(); if (q) { $("question").value = ""; ask(q); } });
   $("question").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("ask").requestSubmit(); } });
   $("new-chat").onclick = () => { if (!running) { current = null; paintAll(); $("question").focus(); } };
