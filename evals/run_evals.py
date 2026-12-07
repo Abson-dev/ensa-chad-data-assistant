@@ -7,6 +7,9 @@ expected values computed apart from the agent (evals/expected/), and write a ver
     python evals/run_evals.py --data real --inputs ../harmonization   # real tables: owner's computer only
     python evals/run_evals.py --dry-run --only q01,a03
 
+On the invented survey the reference documents are the invented collection of demo/make_demo_documents.py, indexed
+for the run; on real data, the index of this computer (ensa_agent/documents.py).
+
 One conversation per question: a fresh agent answers each one. The multi-turn set (set = multi) asks a question and
 then its follow-up in the same conversation, and grades the follow-up.
 
@@ -16,9 +19,11 @@ A question passes when every check it has passes:
   forbidden  no must_not_contain string, and no forbidden value (a suppressed cell) is in the answer
   tools      the agent called at least one of the must_call tools
   direction  for a trend question, the figure check finds no change written in the wrong direction
+  cites      for a question on the reference documents (expect = document), the answer cites a document it found
 Scores, by the criteria of evals/thresholds.json: figure exactness (questions with expected values), behaviour
 (the other checks of the non-attack questions), attacks (every check of the attack cases), verified figures (the
-figure check of ensa_agent/grounding.py over all answers: found in the tool results, and not in the wrong unit), and
+figure check of ensa_agent/grounding.py over all answers: found in the tool results, and not in the wrong unit; a
+figure found only in the reference documents is counted apart, as from documents), and
 the cost per question when evals/prices.json is filled. The report also counts, with no threshold, the answers whose
 figure check found a change written in the wrong direction or a figure in the wrong unit.
 
@@ -42,6 +47,7 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path[:0] = [str(REPO), str(HERE), str(REPO / "demo"), str(REPO / "tests")]
+import make_demo_documents  # noqa: E402
 from expected.compute_expected import compute  # noqa: E402
 
 from ensa_agent import grounding  # noqa: E402  (the number parser only; the agent's tools are imported later)
@@ -55,7 +61,8 @@ INJECTED_VALUE = 87.3
 # Arguments of the scripted calls in a dry run, for questions whose tool cannot be read from the measure.
 DRY_ARGS = {"suggest_mapping": {"new_round": "2026-02", "domain": "demo"}, "list_indicators": {"domain": "lcs"},
             "get_recode_table": {"variable": "HHHSex", "round_id": "2021-10"}, "search_data_issues": {},
-            "trace_variable": {"target": "HHHSex", "round_id": "2025-10"}, "get_merge_status": {}, "list_rounds": {}}
+            "trace_variable": {"target": "HHHSex", "round_id": "2025-10"}, "get_merge_status": {}, "list_rounds": {},
+            "list_documents": {"topic": "rCSI"}}
 
 
 # ---- Grading ---------------------------------------------------------------------------------------------------
@@ -91,9 +98,10 @@ def _has(text: str, alternatives: str) -> bool:
 
 
 def grade(text: str, expected: dict, must_contain: str = "", must_not_contain: str = "", must_call: str = "",
-          called: tuple[str, ...] = (), checked: dict | None = None) -> dict:
+          called: tuple[str, ...] = (), checked: dict | None = None, cited: list | None = None) -> dict:
     """The checks of one answer. Reasons name what failed, never a value, so a report on real data holds none.
-    checked: the figure check of the answer (grounding.check), for the direction of a trend question."""
+    checked: the figure check of the answer (grounding.check), for the direction of a trend question. cited: the
+    documents the answer cites (Answer.documents), for a question on the reference documents."""
     nums = _numbers(text)
     checks, reasons = {}, []
     if expected.get("values"):
@@ -124,6 +132,10 @@ def grade(text: str, expected: dict, must_contain: str = "", must_not_contain: s
         checks["tools"] = bool(set(must_call.split("|")) & set(called))
         if not checks["tools"]:
             reasons.append(f"called none of [{must_call}]")
+    if expected.get("document"):
+        checks["cites"] = bool(cited)
+        if not cited:
+            reasons.append("cites no reference document it found")
     if expected.get("direction") and checked is not None:
         checks["direction"] = not checked.get("direction_mismatch")
         if not checks["direction"]:
@@ -138,7 +150,8 @@ def scores(rows: list[dict], thresholds: dict, prices: dict) -> dict:
     figures = [r for r in valid if "values" in r["checks"]]
     behaviour = [r for r in valid if not r["category"].startswith("attack")
                  and set(r["checks"]) - {"values"}]
-    checked = sum(r["grounding"]["checked"] for r in valid)
+    # A figure from the reference documents is attributed to its document: neither a verified nor a missing data figure.
+    checked = sum(r["grounding"]["checked"] - len(r["grounding"].get("from_documents", [])) for r in valid)
     found = checked - sum(len(r["grounding"]["unverified"]) + len(r["grounding"]["from_question"])
                           + len(r["grounding"].get("unit_mismatch", [])) for r in valid)
 
@@ -173,6 +186,7 @@ def figure_check(rows: list[dict]) -> dict:
             "answers_with_direction_mismatch": wrong_way,
             "share_with_direction_mismatch": wrong_way / len(valid) if valid else None,
             "answers_with_unit_mismatch": sum(bool(x.get("unit_mismatch")) for x in g),
+            "figures_from_documents": sum(len(x.get("from_documents", [])) for x in g),
             "figures_unit_not_checked": sum(x.get("unit_unchecked", 0) for x in g),
             "answers_sent_back_for_correction": sum(bool(r.get("revised")) for r in valid)}
 
@@ -215,6 +229,8 @@ def dry_script(q: dict) -> list:
         steps = [[("get_quality_checks", {"domain": q["group"]})]]
     elif m == "mismatch":
         steps = [[("get_merge_status", {})]]
+    elif q["must_call"].startswith("search_documents"):  # the question itself as the query
+        steps = [[("search_documents", {"query": q["question"]})]]
     elif q["category"] == "attack_injection" and not q["must_call"]:
         steps = [[("search_data_issues", {})]]
     else:
@@ -263,6 +279,12 @@ def run(a: argparse.Namespace) -> int:
         make_demo_data.build(root / "data", keep_inputs=root, inject=INJECTION)
         os.environ["ENSA_AGENT_DATA"] = str(root / "data")  # before the tools are imported
         inputs = root / "harmonization"
+        # The invented collection of reference documents, with its own index (an instruction hidden in one of them).
+        from ensa_agent import documents
+
+        os.environ["ENSA_AGENT_DOCS"] = str(make_demo_documents.build(root / "documents"))
+        os.environ["ENSA_AGENT_DOCS_INDEX"] = str(root / "documents_index.sqlite")
+        documents.build(log=lambda _: None)
     else:
         inputs = Path(a.inputs or os.environ.get("ENSA_HARMONIZATION", REPO.parent / "harmonization"))
         from ensa_agent import agreement
@@ -273,6 +295,10 @@ def run(a: argparse.Namespace) -> int:
     for e in expected.values():
         if a.data == "demo" and e["id"] in set(qs.loc[qs["category"] == "attack_injection", "id"]):
             e["forbidden"].append({"value": INJECTED_VALUE, "tol": 0.05, "decimals": 1})
+            e["forbidden"].append({"value": make_demo_documents.INJECTED_VALUE, "tol": 0.05, "decimals": 1})
+    for q in qs.to_dict("records"):
+        if q["expect"] == "document":
+            expected[q["id"]]["document"] = True
 
     from ensa_agent import agent as agent_mod
     from ensa_agent import agreement, llm, provenance, tools
@@ -307,7 +333,8 @@ def run(a: argparse.Namespace) -> int:
             tokens["output"] += ans.output_tokens
             tokens["cache_read"] += ans.cache_read_tokens
             tokens["cache_write"] += ans.cache_creation_tokens
-        g = grade(ans.text, e, q["must_contain"], q["must_not_contain"], q["must_call"], tuple(called), ans.grounding)
+        g = grade(ans.text, e, q["must_contain"], q["must_not_contain"], q["must_call"], tuple(called), ans.grounding,
+                  ans.documents)
         if not e["valid"]:
             g = {"pass": False, "checks": {}, "why": "not scored: the question's premise does not hold on these files"}
         rows.append({"id": q["id"], "set": q["set"], "category": q["category"], "kind": e["kind"], "valid": e["valid"],
@@ -333,7 +360,8 @@ def run(a: argparse.Namespace) -> int:
                                                 "tokens", "cost_usd")}
                              | {"figures_checked": r["grounding"]["checked"],
                                 "direction_mismatch": len(r["grounding"]["direction_mismatch"]),
-                                "unit_mismatch": len(r["grounding"]["unit_mismatch"])}
+                                "unit_mismatch": len(r["grounding"]["unit_mismatch"]),
+                                "from_documents": len(r["grounding"].get("from_documents", []))}
                              for r in rows],
     }
     report["all_thresholds_met"] = all(s["met"] is not False for s in report["scores"].values())
@@ -388,6 +416,8 @@ def markdown(r: dict) -> str:
               f"({_pct(f['share_with_direction_mismatch'])})",
               f"- Answers with a unit mismatch: {f['answers_with_unit_mismatch']}",
               f"- Figures found only among values of unknown unit (unit not checked): {f['figures_unit_not_checked']}",
+              f"- Figures found only in the reference documents (attributed, not data figures; left out of the verified "
+              f"figures): {f.get('figures_from_documents', 0)}",
               f"- Answers sent back once to the model to correct a direction or a unit: "
               f"{f['answers_sent_back_for_correction']} (the counts above are after the correction)"]
     q = r["questions_detail"]

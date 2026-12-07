@@ -37,6 +37,9 @@ CASES = {
     "size": ([[("list_rounds", {})]], "{households:,} households in {round}, 3 regions."),
     # A change written the wrong way, and a count of households written as a percentage.
     "wrongway": ([[("list_rounds", {})]], "It rose from 45.2% to 41.5%. {households}% in {round}."),
+    # A definition from a reference document, attributed, with its figures.
+    "document": ([[("search_documents", {"query": "FCS thresholds"})]],
+                 "According to Invented Food Agency 2021, p. 2, the thresholds are 21 and 35."),
 }
 
 
@@ -342,3 +345,14 @@ def test_feedback_on_an_answer_and_the_usage_line(page):
     assert "saved" in turn.locator(".feedback").text_content()
     assert re.match(r"Questions today: [1-9]\d* of \d+", page.locator("#usage").text_content())
     assert not page.problems
+
+
+def test_the_documents_cited_and_their_figures_are_shown_apart(page):
+    turn = ask(page, "document")
+    cited = turn.locator(".documents-cited li a")
+    assert cited.count() == 1 and "Invented guide to the food consumption score" in cited.text_content()
+    assert cited.get_attribute("href") == "https://example.org/demo/fcs-guide.pdf" and "noopener" in cited.get_attribute("rel")
+    assert "p. 2" in cited.text_content()
+    assert "From the reference documents, not the data: 21, 35" in turn.locator(".grounding.documents").text_content()
+    assert "Documents: index built" in turn.locator(".provenance").last.text_content()
+    assert not page.problems and not page.outside

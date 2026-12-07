@@ -32,6 +32,19 @@ if not REAL:
     os.environ["ENSA_TEST_INPUTS"] = str(_root / "harmonization")
 
 
+# The reference documents: the invented collection of demo/make_demo_documents.py, indexed once for the session (the
+# real collection is never in CI). Tests that need another index or none set ENSA_AGENT_DOCS_INDEX themselves.
+import make_demo_documents  # noqa: E402
+
+from ensa_agent import documents as _documents  # noqa: E402
+
+_docs = Path(tempfile.mkdtemp(prefix="ensa_docs_"))
+atexit.register(shutil.rmtree, _docs, ignore_errors=True)
+os.environ["ENSA_AGENT_DOCS"] = str(make_demo_documents.build(_docs / "collection"))
+os.environ["ENSA_AGENT_DOCS_INDEX"] = str(_docs / "documents_index.sqlite")
+_documents.build(log=lambda _: None)
+
+
 @pytest.fixture(autouse=True)
 def fresh_question():
     from ensa_agent import tools

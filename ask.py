@@ -23,7 +23,10 @@ from ensa_agent.agent import MODEL, EnsaAgent  # noqa: E402
 
 def found_message(g: dict) -> str:
     """Say that the figures were found, and how many were not checked (small whole numbers and years, and figures
-    whose unit could not be checked)."""
+    whose unit could not be checked). Figures from the documents are named apart (documents_message)."""
+    if g.get("from_documents"):
+        others = g["checked"] > len(g["from_documents"])
+        return "The other figures of this answer were found in the data tool results." if others else ""
     found = ("The figure of this answer was found in the tool results" if g["checked"] == 1
              else f"All {g['checked']} figures of this answer were found in the tool results")
     parts = []
@@ -37,12 +40,15 @@ def found_message(g: dict) -> str:
 def show(answer, sources: bool) -> None:
     print("\n" + answer.text + "\n")
     g = answer.grounding
-    if g["ok"] and g["checked"]:
+    if g["ok"] and g["checked"] and found_message(g):
         print(found_message(g))
     if g["unverified"]:
         print("Not found in the tool results, check before use: " + ", ".join(g["unverified"]))
     if g["from_question"]:
         print("From the question or an earlier turn, not checked: " + ", ".join(g["from_question"]))
+    if g.get("from_documents"):
+        print("From the reference documents, not the data (attributed to their document, not checked against the "
+              "tables): " + ", ".join(g["from_documents"]))
     if g.get("unit_mismatch"):
         print("Wrong unit, check before use (a percentage found only as a count, or a count only as a percentage): "
               + ", ".join(g["unit_mismatch"]))
@@ -50,6 +56,11 @@ def show(answer, sources: bool) -> None:
         print(f"The direction does not match the figures, check before use: \"{sentence}\"")
     if answer.caveats:
         print("Caveats:\n" + "\n".join(f"  - {c}" for c in answer.caveats))
+    if answer.documents:
+        print("Documents cited:")
+        for d in answer.documents:
+            pages = ", ".join(map(str, d["pages"]))
+            print(f"  - {d['title']}, {d['organisation']}, {d['year']}, p. {pages}: {d['url']}")
     if answer.provenance:
         print(provenance.line(answer.provenance))
     if g["checked"] or answer.caveats or answer.provenance:

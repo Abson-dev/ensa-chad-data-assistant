@@ -8,6 +8,14 @@ evals/results/
 # The data-sharing agreement record of this computer (see agreement.local.example.json)
 agreement.local.json
 
+# Reference documents: the PDFs (many may not be redistributed), the text extracted from them and their index stay on
+# this computer. references/ holds their metadata only.
+/documents/
+/demo_documents/
+*.pdf
+*.sqlite
+*.sqlite-journal
+
 # Never in this repository
 *.sav
 *.dta
