@@ -16,7 +16,7 @@ It is the AI companion of the [ENSA Chad harmonisation](https://github.com/Abson
 
 ![An answer with a chart split by season, on synthetic data](docs/screenshots/trend-chart.png)
 
-*Synthetic data and a scripted reply, as in every screenshot here.*
+*Synthetic data and a scripted reply (or the server's fixed example), as in every screenshot here.*
 
 > **Status: tested offline, not yet with the live model.** The tools, the web app, the build and the security rules are tested. The quality of the model's own answers is not, because no API key has been available. Run [the evals](#test-it) before relying on it.
 
@@ -46,7 +46,7 @@ python manage_users.py add you@example.org --name "Your Name" --admin   # your a
 python web/app.py                                    # then open http://127.0.0.1:8010 and sign in
 ```
 
-Everything from the invented survey is labelled synthetic, in the tools and in the web app.
+Everything from the invented survey is labelled synthetic, in the tools and in the web app. Without an API key, the web app still shows a fixed example written by the server (below).
 
 ## How it works
 
@@ -90,6 +90,8 @@ In the web app, the welcome page shows what the figures are and are not (survey 
 - **See an example**: a fixed answer the server writes from the tables, through the same tools, with no model: the trend of poor or borderline food consumption, each round compared with rounds of the same season, with its chart, caveats, check of the figures, provenance and tool calls. It needs no API key, costs nothing and does not count against the daily limit.
 - **An opinion under each answer** (useful or not, with a comment), kept in `feedback.jsonl` in the state folder, with the account that gave it. Read it to find weak answers; a question that failed is a good new line for `evals/questions.csv`.
 - **How it works** and **Rounds and data**: what the assistant reads, how an answer is made and checked, how to read the figures, what is hidden and why, the limits; the data version, the rounds, the tables and the tools with what each does.
+
+![The fixed example, written by the server from the tables with no model, on synthetic data](docs/screenshots/example.png)
 
 ## What it can answer
 

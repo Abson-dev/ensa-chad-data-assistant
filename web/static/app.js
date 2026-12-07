@@ -452,7 +452,7 @@
     const notes = [];
     if (status.data && status.data.synthetic) notes.push("SYNTHETIC DEMO DATA: every value is invented.");
     if (!status.data) notes.push("The agent's tables are not built: run python build_agent_data.py.");
-    if (!status.has_api_key) notes.push("No ANTHROPIC_API_KEY is set: the assistant cannot answer yet.");
+    if (!status.has_api_key) notes.push("No ANTHROPIC_API_KEY is set: the assistant cannot answer yet, but the example works without it.");
     banner.textContent = notes.join(" "); banner.hidden = !notes.length;
     if (status.data) $("kicker").textContent = `${status.data.rounds} rounds · ${Number(status.data.households).toLocaleString("en-US")} households · 2018 to 2025`;
     const box = $("examples");
