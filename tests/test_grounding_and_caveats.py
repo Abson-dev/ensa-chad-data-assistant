@@ -280,6 +280,70 @@ def test_the_agent_reports_a_count_written_as_a_percentage():
     assert g["unit_mismatch"] == [str(int(row["n"]))] and not g["unverified"] and not g["ok"]
 
 
+# ---- The answer rules, and one chance to correct a mismatch ----------------------------------------------------
+
+def test_the_instructions_give_the_answer_rules():
+    from ensa_agent.agent import SYSTEM
+
+    for rule in ("name the population, the place, the round and the unit", "household sample survey",
+                 "no confidence intervals", "do not explain why", "do not read a correlation as an effect",
+                 "make no policy recommendation", "name what is missing", "Do not approximate",
+                 "correct that sentence from the tool results or remove the claim", "then the caveats", "Keep it short"):
+        assert rule in SYSTEM, rule
+
+
+WRONG_WAY = "It rose from 45.2% to 41.5%."
+
+
+def test_a_change_in_the_wrong_direction_is_sent_back_once_to_be_corrected():
+    c = ScriptedClient([[("list_rounds", {})]], WRONG_WAY)
+    c.revision = "It fell from 45.2% to 41.5%."
+    agent = EnsaAgent(client=c)
+    a = agent.ask("Did it rise?")
+    assert a.text == c.revision and a.revised and a.grounding["direction_mismatch"] == []
+    assert len(c.calls) == 3  # the tool round, the first answer, the corrected answer
+    request = c.calls[-1]["messages"][-1]["content"]
+    assert WRONG_WAY in request and "direction word does not match" in request
+    assert [t["tool"] for t in a.tool_calls] == ["list_rounds"]  # the tools are not run again
+    assert agent.history[-1] == {"role": "assistant", "content": c.revision}  # only the corrected answer is kept
+
+
+def test_an_answer_still_wrong_after_its_correction_is_shown_with_the_warning():
+    c = ScriptedClient([], WRONG_WAY)  # the model repeats itself
+    a = EnsaAgent(client=c).ask("q")
+    assert len(c.calls) == 2 and a.revised and a.grounding["direction_mismatch"] == [WRONG_WAY]
+
+
+def test_a_figure_in_the_wrong_unit_is_sent_back_too():
+    n = int(tools._table("rounds.csv")["households"].iloc[0])
+    c = ScriptedClient([[("list_rounds", {})]], f"{n}% of households.")
+    c.revision = f"{n} households."
+    a = EnsaAgent(client=c).ask("q")
+    assert "the other unit" in c.calls[-1]["messages"][-1]["content"] and a.text == c.revision and a.grounding["ok"]
+
+
+@pytest.mark.parametrize("answer", ["Nothing to report.", "Down by 987.6 points."])
+def test_an_answer_without_a_mismatch_is_not_sent_back(answer):
+    # A figure not found is shown to the reader, not sent back.
+    c = ScriptedClient([], answer)
+    a = EnsaAgent(client=c).ask("q")
+    assert len(c.calls) == 1 and not a.revised
+
+
+def test_no_correction_after_the_last_model_call():
+    c = ScriptedClient([], WRONG_WAY)
+    a = EnsaAgent(client=c, max_iterations=1).ask("q")
+    assert len(c.calls) == 1 and not a.revised and a.grounding["direction_mismatch"] == [WRONG_WAY]
+
+
+def test_a_follow_up_question_still_starts_the_script_again():
+    c = ScriptedClient([[("list_rounds", {})]], "Fine.")
+    agent = EnsaAgent(client=c)
+    agent.ask("one")
+    agent.ask("two")
+    assert [t["tool"] for t in agent.ask("three").tool_calls] == ["list_rounds"]
+
+
 # ---- Caveats stored with each result ------------------------------------------------------------------------
 
 def _caveats(out):

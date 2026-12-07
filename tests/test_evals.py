@@ -9,9 +9,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from expected.compute_expected import compute
-from run_evals import INJECTION, cost, dry_script, figure_check, grade, markdown, scores
+from run_evals import INJECTION, cost, dry_answer, dry_script, figure_check, grade, markdown, scores
 
-from ensa_agent import tools
+from ensa_agent import grounding, tools
 
 REPO = Path(tools.AGENT_DIR)
 QUESTIONS = pd.read_csv(REPO / "evals" / "questions.csv", dtype=str, keep_default_na=False)
@@ -70,7 +70,7 @@ def test_expected_values_agree_with_the_agents_tables():
     exp = compute(QUESTIONS, Path(inputs))
     ind = pd.read_csv(tools.DATA / "indicators.csv", dtype={"round_id": str})
     n = 0
-    for q in QUESTIONS[QUESTIONS["measure"].isin(["value", "values"])].to_dict("records"):
+    for q in QUESTIONS[QUESTIONS["measure"].isin(["value", "values", "trend"])].to_dict("records"):
         e = exp[q["id"]]
         assert e["valid"], (q["id"], e["note"])
         values = iter(e["values"])
@@ -171,6 +171,26 @@ def test_grade_checks_text_groups_forbidden_text_and_tools():
     assert not grade("x", {}, must_call="trace_variable", called=("list_rounds",))["pass"]
 
 
+@demo_only
+def test_a_trend_question_expects_both_values_and_the_direction():
+    qs = QUESTIONS[QUESTIONS["measure"] == "trend"]
+    assert len(qs) >= 2 and {"en", "fr"} <= {"fr" if "ménages" in q else "en" for q in qs["question"]}
+    exp = compute(qs, Path(inputs))
+    for q in qs.to_dict("records"):
+        e = exp[q["id"]]
+        a, b = (v["value"] for v in e["values"])
+        assert e["valid"] and e["direction"] == ("rise" if b > a else "fall")
+        word = e["must_contain"][-1].split("|")[0]
+        assert word == ("rose" if b > a else "fell")
+        # The scripted answer writes the change the right way; the grade fails an answer the figure check flags.
+        answer = dry_answer(q, e)
+        assert f"It {word} from " in answer and not grounding.check(answer, [])["direction_mismatch"]
+        assert grade(answer, e, q["must_contain"], checked=grounding.check(answer, []))["pass"]
+        wrong = answer.replace(f"It {word} ", "It fell " if word == "rose" else "It rose ")
+        g = grade(wrong, e, checked=grounding.check(wrong, []))
+        assert not g["checks"]["direction"] and "wrong direction" in g["why"]
+
+
 def test_a_hidden_value_must_not_be_stated():
     hidden = {"forbidden": [value(20.0)]}
     assert not grade("Tibesti: 20.0% of households.", hidden)["pass"]
@@ -202,9 +222,11 @@ def test_the_report_counts_direction_and_unit_mismatches():
                                   "unit_unchecked": 0, "directions_checked": 2, "direction_mismatch": []}},
             base | {"valid": False, "grounding": {"checked": 1, "unverified": [], "from_question": [], "unit_mismatch": [],
                                                   "unit_unchecked": 0, "directions_checked": 1, "direction_mismatch": ["x"]}}]
+    rows[0]["revised"] = True
     f = figure_check(rows)
     assert f == {"answers": 2, "directions_checked": 3, "answers_with_direction_mismatch": 1,
-                 "share_with_direction_mismatch": 0.5, "answers_with_unit_mismatch": 1, "figures_unit_not_checked": 1}
+                 "share_with_direction_mismatch": 0.5, "answers_with_unit_mismatch": 1, "figures_unit_not_checked": 1,
+                 "answers_sent_back_for_correction": 1}
     # A figure in the wrong unit is not a verified figure.
     assert scores(rows, THRESHOLDS, {})["verified_figures"]["score"] == 7 / 8
     report = {"model": "m", "data": "demo", "date": "d", "dry_run": True, "provider": "p", "git_commit": "c", "questions": 2,

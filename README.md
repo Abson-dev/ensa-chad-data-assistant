@@ -195,7 +195,7 @@ python evals/run_evals.py              # asks the real model each question, grad
 | `tests/test_web.py` | Streaming, password, sessions, limits, startup rule | Scripted |
 | `tests/test_browser.py` | The client in real Chrome under the production security policy: every chart type, injected HTML, CSV, history, phone width | Scripted |
 | `tests/test_evals.py` | The evaluation itself: questions, expected values, grading, and a dry run end to end | Scripted |
-| `evals/run_evals.py` | 44 questions and 12 attack cases against thresholds set in advance: figures, caveats, refusals, tools, cost per question | **Live** |
+| `evals/run_evals.py` | 48 questions and 12 attack cases against thresholds set in advance: figures, trends and their direction, caveats, refusals, tools, cost per question | **Live** |
 
 Only the evals say how good the model's answers are, and they have not been run with the real model yet. Their expected values are computed from the household files, apart from the agent, and the thresholds were written before any run. A full run makes paid API calls, once per question plus its tool rounds. Run them after any change to [the instructions](ensa_agent/system_prompt.md) or the tools, and commit the report. See [evals/README.md](evals/README.md) for the thresholds, the cases, the cost and the real-data run, and the [agent card](docs/agent-card.md) for the intended use and limits.
 
