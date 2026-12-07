@@ -31,9 +31,9 @@ class Answer:
     output_tokens: int = 0
     refused: bool = False
     published: dict | None = None
-    # Which figures of the answer were found in this question's tool results (grounding.check).
-    grounding: dict = field(default_factory=lambda: {"checked": 0, "skipped": 0, "unverified": [], "from_question": [],
-                                                     "ok": True})
+    # Which figures of the answer were found in this question's tool results, with their unit, and whether the
+    # changes it writes go the way their figures go (grounding.check).
+    grounding: dict = field(default_factory=grounding.empty)
     # The caveats of every tool result of the question, shown to the reader whatever the model wrote or published.
     caveats: list[str] = field(default_factory=list)
     # Part of input_tokens read from or written to the prompt cache, for the cost of a question (evals).
@@ -110,7 +110,7 @@ class EnsaAgent:
         # Every figure of the answer must come from this question's tool results. The instructions are not a source
         # (a fact they state must come back from a tool), and neither are the question and the earlier turns: a
         # figure found only there is reported apart.
-        checked = Answer("").grounding
+        checked = grounding.empty()
         if text and not refused:
             earlier = [m["content"] for m in self.history if isinstance(m.get("content"), str)]
             checked = grounding.check(text, list(tools.OUTPUTS), unchecked=[question] + earlier)

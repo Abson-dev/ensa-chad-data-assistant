@@ -6,8 +6,9 @@ model sees is a household record. Each call is logged in TRACE so the answer
 can show where its numbers came from, and each table it returns is kept under a
 result id that publish_result can show to the reader, with the caveats that go
 with it (unweighted rounds, suppressed cells, seasons, ...): the reader sees
-those whatever the model writes. What each tool returns is kept in OUTPUTS, so
-the answer's figures can be checked against it (grounding.py).
+those whatever the model writes. What each tool returns is kept in OUTPUTS, with
+the unit of the columns of its table (a percentage or a count), so the answer's
+figures can be checked against it (grounding.py).
 """
 from __future__ import annotations
 
@@ -23,14 +24,14 @@ from pathlib import Path
 import pandas as pd
 from anthropic import beta_tool
 
-from . import agreement, masking
+from . import agreement, grounding, masking
 from . import results as res
 
 AGENT_DIR = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("ENSA_AGENT_DATA", AGENT_DIR / "data"))
 LIMITS = json.loads((AGENT_DIR / "limits.json").read_text(encoding="utf-8"))
 TRACE: list[dict] = []
-OUTPUTS: list[str] = []
+OUTPUTS: list[grounding.Source] = []
 RESULTS: dict[str, dict] = {}
 PUBLISHED: list[dict] = []
 ON_EVENT: list[Callable[[dict], None]] = []
@@ -49,11 +50,12 @@ def begin_question(on_event: Callable[[dict], None] | None = None) -> None:
 
 
 def _keep(f: Callable[..., str]) -> Callable[..., str]:
-    """Record what a tool returns, so the answer's figures can be checked against it."""
+    """Record what a tool returns, with the units of its table, so the answer's figures can be checked against it."""
     @wraps(f)
     def run(*args, **kwargs) -> str:
         out = f(*args, **kwargs)
-        OUTPUTS.append(out)
+        rid = out.split("\n", 1)[0].removeprefix("result_id: ") if out.startswith("result_id: ") else ""
+        OUTPUTS.append(grounding.Source(out, RESULTS[rid]["units"] if rid in RESULTS else None))
         return out
     return run
 
@@ -108,15 +110,44 @@ def _csv(df: pd.DataFrame) -> str:
     return df.to_csv(index=False, float_format="%.1f")
 
 
-def _result(df: pd.DataFrame, call: dict, title: str, head: str = "", caveats: list[str] | tuple = ()) -> str:
-    """Keep a table for publish_result, with its caveats, and return both to the model with its result id."""
+# Columns that hold counts (households, rounds, regions, variable x round cells) and columns that hold percentages,
+# for the unit check of the answer's figures (grounding.py). The value columns of an indicator take its unit.
+COUNT_COLUMNS = frozenset({
+    "n", "n_a", "n_b", "households", "rounds", "regions", "indicators", "unweighted_rounds", "orig_nonmiss",
+    "final_nonmiss", "unchanged", "recoded", "mismatch", "values_recoded", "values_mismatch", "ok", "not_collected",
+    "input_only", "in_mismatch", "source_rows", "final_rows", "matched", "only_in_source", "only_in_final", "bad_hh_id",
+    "vs_orig_n"})
+VALUE_COLUMNS = ("value", "value_a", "value_b", "change", "national", "gap_to_national")
+
+
+def _units(df: pd.DataFrame, indicators: dict[str, str] | None = None) -> dict[str, str]:
+    """Which columns of a table are counts and which are percentages. indicators: {column: indicator id} for the
+    columns that hold an indicator's values, percentages when its unit is one ("% of households"). A column not
+    named has no known unit, and the figure check does not check the unit of its values."""
+    out = {}
+    for c in map(str, df.columns):
+        if c in COUNT_COLUMNS:
+            out[c] = "count"
+        elif c == "coverage" or c.endswith("_pct") or c.startswith("pct_"):
+            out[c] = "percent"
+    if indicators:
+        unit = _table("indicator_catalog.csv").set_index("indicator")["unit"].astype(str)
+        out |= {c: "percent" for c, i in indicators.items() if c in df.columns and unit.get(i, "").startswith("%")}
+    return out
+
+
+def _result(df: pd.DataFrame, call: dict, title: str, head: str = "", caveats: list[str] | tuple = (),
+            indicators: dict[str, str] | None = None) -> str:
+    """Keep a table for publish_result, with its caveats and the units of its columns (indicators: see _units), and
+    return the table and the caveats to the model with its result id."""
     text = _csv(df)
     if len(df) > MAX_ROWS:
         return text
     rid = f"R{len(RESULTS) + 1}"
     demo = ["SYNTHETIC DEMO DATA: every value is invented."] if _is_demo() else []
     RESULTS[rid] = {"id": rid, "rows": df.reset_index(drop=True), "title": title, "tool": call["tool"],
-                    "args": call["args"], "caveats": list(dict.fromkeys(demo + list(caveats)))}
+                    "args": call["args"], "caveats": list(dict.fromkeys(demo + list(caveats))),
+                    "units": _units(df, indicators)}
     demo_line = "# SYNTHETIC DEMO DATA: every value is invented. Say so in your answer.\n" if demo else ""
     lines = "".join(f"# Caveat: {c}\n" for c in caveats)
     return f"result_id: {rid}\n{demo_line}{head}{lines}{text}"
@@ -280,7 +311,8 @@ def get_indicator(indicator: str, breakdown: str = "national", rounds: str = "",
     info = cat.loc[indicator]
     t = t.merge(_table("rounds.csv")[["round_id", "season"]], on="round_id", how="left")
     t = t[["round_id", "round", "season", "group", "value", "n", "weighted", "suppressed", "reason"]]
-    return _result(t, call, f"{info['label']} ({info['unit']})", caveats=_indicator_caveats(indicator, t))
+    return _result(t, call, f"{info['label']} ({info['unit']})", caveats=_indicator_caveats(indicator, t),
+                   indicators=dict.fromkeys(VALUE_COLUMNS, indicator))
 
 
 @beta_tool
@@ -323,7 +355,8 @@ def compare_rounds(indicator: str, round_a: str, round_b: str, breakdown: str = 
     if a[-2:] != b[-2:]:
         cav.insert(1, f"{names.get(a, a)} and {names.get(b, b)} are different seasons (February lean season, October "
                       "post-harvest): part of the change is seasonal.")
-    return _result(out, call, f"{indicator}: {a} to {b}", f"# {indicator}: {a} -> {b}.\n", cav)
+    return _result(out, call, f"{indicator}: {a} to {b}", f"# {indicator}: {a} -> {b}.\n", cav,
+                   dict.fromkeys(VALUE_COLUMNS, indicator))
 
 
 @beta_tool
@@ -353,7 +386,8 @@ def rank_regions(indicator: str, round_id: str) -> str:
     cav = _indicator_caveats(indicator, t[t["breakdown"] == "region"])
     hidden = sorted(t.loc[(t["breakdown"] == "region") & t["suppressed"], "group"])
     head = f"# Hidden regions (no value, no household count): {', '.join(hidden)}.\n" if hidden else ""
-    return _result(out.sort_values("value", ascending=False), call, f"{indicator} by region, {rid[0]}", head, cav)
+    return _result(out.sort_values("value", ascending=False), call, f"{indicator} by region, {rid[0]}", head, cav,
+                   dict.fromkeys(VALUE_COLUMNS, indicator))
 
 
 @beta_tool
@@ -391,7 +425,8 @@ def relate_indicators(indicator_x: str, indicator_y: str, round_id: str) -> str:
     cav = ["A descriptive association between regions: not causation, and not a household-level result."]
     for i in (indicator_x, indicator_y):
         cav += _indicator_caveats(i, t[t["indicator"] == i])
-    return _result(out, call, f"{indicator_x} and {indicator_y} by region, {rid[0]}", head, list(dict.fromkeys(cav)))
+    return _result(out, call, f"{indicator_x} and {indicator_y} by region, {rid[0]}", head, list(dict.fromkeys(cav)),
+                   {indicator_x: indicator_x, indicator_y: indicator_y})
 
 
 # ---- Merging process -----------------------------------------------------------------------------

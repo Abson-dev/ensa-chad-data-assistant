@@ -122,10 +122,24 @@
     const g = entry.grounding;
     if (!g || !g.checked) return [];
     // Small whole numbers and years are not checked: say how many, so "all found" does not overstate the check.
-    const skipped = g.skipped ? ` (${g.skipped} not checked: small whole numbers and years).` : ".";
+    // Nor is the unit of a figure found only in a column of unknown unit.
+    const notChecked = [];
+    if (g.skipped) notChecked.push(`${g.skipped} not checked: small whole numbers and years`);
+    if (g.unit_unchecked) notChecked.push(`${g.unit_unchecked} with a unit not checked`);
+    const skipped = notChecked.length ? ` (${notChecked.join("; ")}).` : ".";
     if (g.ok) return [el("p", "grounding ok", (g.checked === 1 ? "The figure of this answer was found in the tool results"
       : `All ${g.checked} figures of this answer were found in the tool results`) + skipped)];
     const out = [];
+    if (g.direction_mismatch && g.direction_mismatch.length) {
+      const p = el("p", "grounding warn direction", `The direction does not match the figures, check before use: ${g.direction_mismatch.map((s) => `“${s}”`).join(" ")}`);
+      p.title = "The sentence says the value rose (or fell) but its first figure is higher (or lower) than its second, or equal.";
+      out.push(p);
+    }
+    if (g.unit_mismatch && g.unit_mismatch.length) {
+      const p = el("p", "grounding warn unit", `Wrong unit, check before use: ${g.unit_mismatch.join(", ")} (a percentage found only as a count in the tool results, or a count found only as a percentage).`);
+      p.title = "The figure is in the tool results, but not in the unit the answer gives it.";
+      out.push(p);
+    }
     if (g.unverified && g.unverified.length) {
       const p = el("p", "grounding warn", `Not found in the tool results, check before use: ${g.unverified.join(", ")}.`);
       p.title = "The assistant must take every figure from its tools. These were not found there, at the precision written.";

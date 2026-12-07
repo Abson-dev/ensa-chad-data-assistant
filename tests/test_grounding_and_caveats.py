@@ -99,7 +99,8 @@ def test_the_figures_not_checked_are_counted(answer, checked, skipped):
 
 def test_a_figure_found_only_in_the_question_is_not_a_source():
     g = grounding.check("Oui, 987,6 ménages, et 41,5 %.", SRC, unchecked=["Est-ce bien 987,6 ménages ?"])
-    assert g == {"checked": 2, "skipped": 0, "unverified": [], "from_question": ["987,6"], "ok": False}
+    assert g == grounding.empty() | {"checked": 2, "unverified": [], "from_question": ["987,6"], "unit_unchecked": 1,
+                                     "ok": False}
     assert grounding.check("Oui, 987,6 ménages.", SRC)["unverified"] == ["987,6"]
 
 
@@ -115,7 +116,7 @@ def test_the_agent_reports_the_check_with_its_answer():
     agent = EnsaAgent(client=ScriptedClient([[("get_indicator", {"indicator": "fcs_poor_borderline", "rounds": "2025-10"})]],
                                             f"{written} % des ménages, contre 987,6 % ailleurs."))
     a = agent.ask("Consommation pauvre ou limite ?")
-    assert a.grounding == {"checked": 2, "skipped": 0, "unverified": ["987,6"], "from_question": [], "ok": False}
+    assert a.grounding == grounding.empty() | {"checked": 2, "unverified": ["987,6"], "ok": False}
 
 
 def test_the_question_does_not_vouch_for_a_figure():
@@ -166,6 +167,117 @@ def test_a_refusal_is_not_checked():
     c = ScriptedClient([])
     c.replies = [NS(content=[], stop_reason="refusal", usage=usage())]
     assert EnsaAgent(client=c).ask("q").grounding["checked"] == 0
+
+
+# ---- Direction of a change and unit of a figure ---------------------------------------------------------------
+
+ARROW = "\N{RIGHTWARDS ARROW}"
+
+
+@pytest.mark.parametrize("answer", [
+    "Poor consumption rose from 41.5% in Oct 2023 to 38.2% in Oct 2025.",
+    "The share fell from 38.2% to 41.5%.",
+    f"It went down: 38.2 {ARROW} 41.5.",
+    "La part a baissé, passant de 38,2 % en octobre 2023 à 41,5 % en octobre 2025.",
+    "La consommation pauvre est passée de 41,5 % à 38,2 %, en hausse.",
+    "Une hausse : 41,5 % -> 38,2 %.",
+    "It increased from 41.5% to 41.5%.",  # equal figures: no rise
+])
+def test_a_change_in_the_wrong_direction_is_reported(answer):
+    g = grounding.check(answer, SRC)
+    assert g["directions_checked"] == 1 and g["direction_mismatch"] == [answer] and not g["ok"]
+
+
+@pytest.mark.parametrize("answer", [
+    "Poor consumption rose from 38.2% in Oct 2023 to 41.5% in Oct 2025.",
+    "The share fell from 41.5% to 38.2%.",
+    "La part a reculé, passant de 41,5 % à 38,2 %.",
+    f"En hausse : 38,2 % {ARROW} 41,5 %.",
+    "Le nombre est passé de 1 747 à 3 979 ménages, en hausse.",
+])
+def test_a_change_in_the_right_direction_passes(answer):
+    g = grounding.check(answer, SRC + ["38.2"])
+    assert g["directions_checked"] == 1 and g["direction_mismatch"] == []
+
+
+@pytest.mark.parametrize("answer", [
+    "The share went from 41.5% to 38.2%.",                          # no direction word
+    "It rose, then fell, from 41.5% to 38.2%.",                     # words of both directions
+    "It did not rise from 41.5% to 38.2%.",                         # a negation
+    f"It rose: 41.5 {ARROW} 38.2 {ARROW} 45.0.",                    # three figures in a row
+    "It rose from 30.1% to 35.2% and from 41.5% to 38.2%.",         # two changes in one sentence
+    "Regional values range from 41.5% to 38.2%, a rise.",           # a range, not a change
+    "Une hausse de 3,5 à 2,5 points selon les régions.",            # the size of a change, not a start value
+    "It rose by 3.2 points from 2023 to 2025.",                     # years are not figures of a change
+    "It rose from 41.5% in Lac to 3 979 households.",               # two different units
+])
+def test_an_unclear_change_is_not_checked(answer):
+    g = grounding.check(answer, SRC)
+    assert g["directions_checked"] == 0 and g["direction_mismatch"] == []
+
+
+def test_a_figure_not_found_is_reported_apart_from_the_direction():
+    g = grounding.check("It rose from 41.5% to 45.0%.", SRC)
+    assert g["unverified"] == ["45.0"] and g["directions_checked"] == 1 and g["direction_mismatch"] == []
+
+
+UNITS = [grounding.Source("result_id: R1\nround,value,n,note\nOct 2025,41.5,412,x\nOct 2024,38.2,3979,y\n",
+                          {"value": "percent", "n": "count"}),
+         "# Hidden cells: fewer than 30 households."]
+
+
+@pytest.mark.parametrize("answer, mismatch", [
+    ("41.5% of households, 412 households, 41,5 % des ménages, 3 979 ménages.", []),
+    ("412% of households.", ["412"]),                    # a percentage found only as a count
+    ("3 979 % des ménages.", ["3 979"]),
+    ("41.5 households.", ["41.5"]),                      # a count found only as a percentage
+    ("38,2 ménages.", ["38,2"]),
+    ("30%.", ["30"]),                                    # prose of a tool output has its own unit
+    ("41.5 and 412.", []),                               # no unit written: not checked for its unit
+])
+def test_a_figure_in_the_wrong_unit_is_reported(answer, mismatch):
+    g = grounding.check(answer, UNITS)
+    assert g["unit_mismatch"] == mismatch and g["unit_unchecked"] == 0 and not g["unverified"]
+    assert g["ok"] == (not mismatch)
+
+
+def test_a_source_of_unknown_unit_keeps_the_figure_unit_not_checked():
+    # The same values with no unit for their columns: found as before, and counted as unit not checked.
+    g = grounding.check("412% of households and 41.5 households.", ["round,value,n\nOct 2025,41.5,412"])
+    assert g["ok"] and g["unit_mismatch"] == [] and g["unit_unchecked"] == 2
+    # A value of known unit and one of unknown unit: not a mismatch.
+    g = grounding.check("412%.", UNITS + ["412"])
+    assert g["unit_mismatch"] == [] and g["unit_unchecked"] == 1
+
+
+def test_the_tools_say_which_columns_are_percentages_and_counts():
+    def units(out):
+        return tools.RESULTS[out.split()[1]]["units"]
+
+    share = units(tools.get_indicator.call({"indicator": "fcs_poor_borderline", "rounds": "2025-10"}))
+    assert share["value"] == "percent" and share["n"] == "count"
+    assert "value" not in units(tools.get_indicator.call({"indicator": "fcs_mean"}))  # a score: unit unknown
+    change = units(tools.compare_rounds.call({"indicator": "rcsi_phase3", "round_a": "2023-10", "round_b": "2025-10"}))
+    assert change["change"] == change["value_a"] == "percent" and change["n_b"] == "count"
+    ranked = units(tools.rank_regions.call({"indicator": "fcs_poor_borderline", "round_id": "2025-10"}))
+    assert ranked["gap_to_national"] == ranked["national"] == "percent"
+    related = units(tools.relate_indicators.call({"indicator_x": "fcs_poor_borderline", "indicator_y": "fcs_mean",
+                                                  "round_id": "2025-10"}))
+    assert related == {"fcs_poor_borderline": "percent"}
+    assert units(tools.list_rounds.call({}))["households"] == "count"
+    qc = units(tools.get_quality_checks.call({"domain": "fcs"}))
+    assert qc["households"] == "count" and qc["vs_orig_agree_pct"] == "percent"
+    assert all(isinstance(o, grounding.Source) for o in tools.OUTPUTS)
+
+
+def test_the_agent_reports_a_count_written_as_a_percentage():
+    rid = tools.get_indicator.call({"indicator": "fcs_poor_borderline", "rounds": "2025-10"}).split()[1]
+    row = tools.RESULTS[rid]["rows"].iloc[0]
+    tools.begin_question()
+    agent = EnsaAgent(client=ScriptedClient([[("get_indicator", {"indicator": "fcs_poor_borderline", "rounds": "2025-10"})]],
+                                            f"{row['value']:.1f} % des ménages ; {int(row['n'])} % ailleurs."))
+    g = agent.ask("Consommation pauvre ou limite ?").grounding
+    assert g["unit_mismatch"] == [str(int(row["n"]))] and not g["unverified"] and not g["ok"]
 
 
 # ---- Caveats stored with each result ------------------------------------------------------------------------
@@ -268,12 +380,31 @@ def test_the_command_line_shows_unverified_figures_and_caveats(capsys):
     assert "Caveats:" in out and "different seasons" in out
 
 
+def test_the_web_answer_carries_the_direction_and_unit_checks():
+    n = int(tools._table("rounds.csv")["households"].iloc[0])
+    events = sse(client(script=[[("list_rounds", {})]], answer=f"It rose from 45.2% to 41.5%. {n}%.")
+                 .post("/api/chat/stream", json={"question": "q?"}))
+    g = events[-1]["grounding"]
+    assert g["direction_mismatch"] == ["It rose from 45.2% to 41.5%."] and g["unit_mismatch"] == [str(n)]
+
+
+def test_the_command_line_shows_direction_and_unit_mismatches(capsys):
+    answer = EnsaAgent(client=ScriptedClient([], "x")).ask("q")
+    answer.grounding = grounding.check("It fell from 38.2% to 41.5%; 3979%.", UNITS)
+    ask.show(answer, sources=False)
+    out = capsys.readouterr().out
+    assert 'The direction does not match the figures, check before use: "It fell from 38.2% to 41.5%;"' in out
+    assert "Wrong unit, check before use" in out and "3979" in out
+
+
 def test_the_command_line_says_how_many_figures_were_not_checked(capsys):
     answer = EnsaAgent(client=ScriptedClient([], "41.5")).ask("q")
     answer.grounding = grounding.check("41.5 % of 3 regions in 2025.", SRC)
     ask.show(answer, sources=False)
     out = capsys.readouterr().out
-    assert "The figure of this answer was found in the tool results (2 not checked: small whole numbers and years)." in out
+    # SRC gives no unit for its columns: the unit of "41.5 %" is not checked, and the line says so.
+    assert ("The figure of this answer was found in the tool results (2 not checked: small whole numbers and years; "
+            "1 with a unit not checked).") in out
 
 
 def test_the_shell_tools_print_their_caveats(capsys):

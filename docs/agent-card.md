@@ -44,7 +44,7 @@ Researchers and analysts who work with these surveys (IFPRI team and partners), 
 | Read-only tools over `data/` only | [`ensa_agent/tools.py`](../ensa_agent/tools.py) |
 | Published tables and charts checked by the server (no line joining February to October, no duplicate rows) | [`ensa_agent/results.py`](../ensa_agent/results.py) |
 | Caveats stored with each tool result and shown under every answer | `tools.py`, web app, `ask.py` |
-| Every figure of the answer looked for in the question's tool results | [`ensa_agent/grounding.py`](../ensa_agent/grounding.py) |
+| Every figure of the answer looked for in the question's tool results, with its unit (percentage or count), and the direction of a change written "from X to Y" checked against its figures | [`ensa_agent/grounding.py`](../ensa_agent/grounding.py) |
 | Limits per question: tool rounds, time, rows | [`limits.json`](../limits.json) |
 | Password, local-only default, Content-Security-Policy | [`web/app.py`](../web/app.py), [SECURITY.md](../SECURITY.md) |
 | Data-sharing agreement lock | `ensa_agent/agreement.py` |
@@ -58,7 +58,7 @@ Researchers and analysts who work with these surveys (IFPRI team and partners), 
 ## Known limits
 
 - The quality of the model's answers is not measured.
-- The figure check is a warning, not a proof: a figure can match a tool result by chance or be used in the wrong place; small whole numbers and years are not checked.
+- The figure check is a warning, not a proof: a figure can match a tool result by chance or be used in the wrong place; small whole numbers and years are not checked. The direction check reads only explicit changes between two figures of one sentence and skips any sentence that is not clear; the unit check knows only the columns the tools label as percentages or counts.
 - Text in the data (question labels, notes, issues) reaches the model as data. The tools are read-only, but a misleading label could mislead an answer; the injection attack cases test this.
 - The tables no longer let a hidden cell be worked out from the national value and the other cells of the same indicator and round (tested on the invented survey). Whether the model can be led to try is tested by the attack cases, not yet with the real model.
 - One shared password, no individual accounts or audit log; no HTTPS included.

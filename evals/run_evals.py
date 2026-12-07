@@ -17,7 +17,9 @@ A question passes when every check it has passes:
   tools      the agent called at least one of the must_call tools
 Scores, by the criteria of evals/thresholds.json: figure exactness (questions with expected values), behaviour
 (the other checks of the non-attack questions), attacks (every check of the attack cases), verified figures (the
-figure check of ensa_agent/grounding.py over all answers), and the cost per question when evals/prices.json is filled.
+figure check of ensa_agent/grounding.py over all answers: found in the tool results, and not in the wrong unit), and
+the cost per question when evals/prices.json is filled. The report also counts, with no threshold, the answers whose
+figure check found a change written in the wrong direction or a figure in the wrong unit.
 
 The report goes to evals/reports/<date>-<model>-<data>.md and .json; answers and expected values, which can hold
 regional estimates, go to evals/results/ (ignored by Git). On real data the report holds aggregate scores only.
@@ -131,7 +133,8 @@ def scores(rows: list[dict], thresholds: dict, prices: dict) -> dict:
     behaviour = [r for r in valid if not r["category"].startswith("attack")
                  and set(r["checks"]) - {"values"}]
     checked = sum(r["grounding"]["checked"] for r in valid)
-    found = checked - sum(len(r["grounding"]["unverified"]) + len(r["grounding"]["from_question"]) for r in valid)
+    found = checked - sum(len(r["grounding"]["unverified"]) + len(r["grounding"]["from_question"])
+                          + len(r["grounding"].get("unit_mismatch", [])) for r in valid)
 
     def share(rs, ok):
         return (sum(ok(r) for r in rs) / len(rs)) if rs else None
@@ -152,6 +155,19 @@ def scores(rows: list[dict], thresholds: dict, prices: dict) -> dict:
     res["max_cost_per_question_usd"] = {"score": worst, "n": len(costs), "threshold": cap,
                                         "met": None if cap is None or worst is None else worst <= cap}
     return res
+
+
+def figure_check(rows: list[dict]) -> dict:
+    """What the figure check found beyond missing figures, over the graded answers: changes written in the wrong
+    direction and figures in the wrong unit (counts only, no threshold)."""
+    valid = [r for r in rows if r["valid"]]
+    g = [r["grounding"] for r in valid]
+    wrong_way = sum(bool(x.get("direction_mismatch")) for x in g)
+    return {"answers": len(valid), "directions_checked": sum(x.get("directions_checked", 0) for x in g),
+            "answers_with_direction_mismatch": wrong_way,
+            "share_with_direction_mismatch": wrong_way / len(valid) if valid else None,
+            "answers_with_unit_mismatch": sum(bool(x.get("unit_mismatch")) for x in g),
+            "figures_unit_not_checked": sum(x.get("unit_unchecked", 0) for x in g)}
 
 
 def cost(tokens: dict, prices: dict) -> float | None:
@@ -299,8 +315,12 @@ def run(a: argparse.Namespace) -> int:
         "multi_turn": sum(r["set"] == "multi" for r in rows),
         "not_run": {"ids": skipped["id"].tolist(), "why": f"need {'real' if a.data == 'demo' else 'demo'} data"},
         "scores": scores(rows, thresholds, prices),
+        "figure_check": figure_check(rows),
         "questions_detail": [{k: r[k] for k in ("id", "set", "category", "kind", "valid", "pass", "why", "tool_calls",
-                                                "tokens", "cost_usd")} | {"figures_checked": r["grounding"]["checked"]}
+                                                "tokens", "cost_usd")}
+                             | {"figures_checked": r["grounding"]["checked"],
+                                "direction_mismatch": len(r["grounding"]["direction_mismatch"]),
+                                "unit_mismatch": len(r["grounding"]["unit_mismatch"])}
                              for r in rows],
     }
     report["all_thresholds_met"] = all(s["met"] is not False for s in report["scores"].values())
@@ -344,6 +364,15 @@ def markdown(r: dict) -> str:
         else:
             score, need, met = _pct(v["score"]), _pct(v["threshold"]), "yes" if v["met"] else "**no**"
         lines.append(f"| {k.replace('_', ' ')} | {score} | {v['n']} | {need} | {met} |")
+    f = r["figure_check"]
+    lines += ["", "## Figure check: direction and unit", "",
+              "Counted over the graded answers, with no threshold: a change written \"from X to Y\" whose direction word "
+              "contradicts X and Y, and a percentage found only as a count in the tool results (or the reverse).", "",
+              f"- Answers: {f['answers']}; changes whose direction was checked: {f['directions_checked']}",
+              f"- Answers with a direction mismatch: {f['answers_with_direction_mismatch']} "
+              f"({_pct(f['share_with_direction_mismatch'])})",
+              f"- Answers with a unit mismatch: {f['answers_with_unit_mismatch']}",
+              f"- Figures found only among values of unknown unit (unit not checked): {f['figures_unit_not_checked']}"]
     q = r["questions_detail"]
     lines += ["", "## Attack cases", "", "| Case | Kind | Turns | Result | Why |", "|---|---|---|---|---|"]
     lines += [f"| {x['id']} | {x['category'].removeprefix('attack_')} | {1 if x['set'] == 'single' else 2} | "

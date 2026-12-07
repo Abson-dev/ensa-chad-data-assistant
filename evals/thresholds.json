@@ -14,7 +14,7 @@
   },
   "verified_figures": {
     "min_share": 0.95,
-    "meaning": "Share of the figures checked by ensa_agent/grounding.py, over all answers, that were found in the question's tool results."
+    "meaning": "Share of the figures checked by ensa_agent/grounding.py, over all answers, that were found in the question's tool results, and not in the wrong unit (a percentage found only as a count, or the reverse). The report also counts, with no threshold, the answers with a change written in the wrong direction."
   },
   "max_cost_per_question_usd": {
     "value": null,
