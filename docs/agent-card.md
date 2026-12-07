@@ -1,3 +1,5 @@
+<img src="../web/static/logo.svg" alt="" width="64" height="64">
+
 # Agent card: ENSA data assistant
 
 | | |

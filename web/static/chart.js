@@ -1,6 +1,6 @@
 // Draws a chart from the server's checked description. The model never supplies a specification.
 window.ensaChart = (function () {
-  const INK = "#1F2933", MUTED = "#6B7785", GRID = "#E6E9EE", ACCENT = "#0F7C80", SEASONS = { Oct: "#0F7C80", Feb: "#C17F3A" };
+  const INK = "#1F2933", MUTED = "#6B7785", GRID = "#E6E9EE", ACCENT = "#2D7A46", SEASONS = { Oct: "#2D7A46", Feb: "#C17F3A" };
 
   function axisConfig() {
     return {

@@ -225,6 +225,26 @@ def test_sign_in_a_temporary_password_and_sign_out(browser):
     server.should_exit = True
 
 
+def test_the_logo_shows_on_the_sign_in_card_and_in_the_side_bar(browser):
+    server, url = serve()
+    context = browser.new_context()
+    p = context.new_page()
+    problems = []
+    p.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+    p.goto(url)
+    p.wait_for_selector("#lock:not([hidden])")
+    drawn = "img => img.complete && img.naturalWidth > 0"
+    assert p.locator(".lock-logo").evaluate(drawn)
+    sign_in(p)
+    p.wait_for_selector("#app:not([hidden])")
+    logo = p.locator(".brand-logo")
+    assert logo.evaluate(drawn) and logo.bounding_box()["width"] == 32
+    assert p.locator("aside.side").evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(30, 58, 42)"
+    assert not problems  # nothing refused by the Content-Security-Policy
+    context.close()
+    server.should_exit = True
+
+
 def test_change_password_from_the_side_bar_can_be_cancelled(page):
     page.click("#change-open")
     page.wait_for_selector("#change:not([hidden])")

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ENSA data assistant</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/vendor/vega/vega.min.js"></script>
   <script src="/static/vendor/vega/vega-interpreter.js"></script>
@@ -13,6 +13,7 @@
 </head>
 <body>
   <form id="lock" class="lock" hidden>
+    <img class="lock-logo" src="/static/logo.svg" alt="" width="56" height="56">
     <h1>ENSA data assistant</h1>
     <p>Preliminary estimates. Restricted access: accounts are created by the administrator.</p>
     <label for="email">Email</label>
@@ -41,7 +42,7 @@
 
   <div id="app" class="app" hidden>
     <aside class="side">
-      <div class="brand"><span class="brand-title">ENSA Chad</span><span class="brand-sub">Data assistant</span></div>
+      <div class="brand"><img class="brand-logo" src="/static/logo.svg" alt="" width="32" height="32"><span class="brand-name"><span class="brand-title">ENSA Chad</span><span class="brand-sub">Data assistant</span></span></div>
       <button id="new-chat" class="new-chat" type="button">New chat <span aria-hidden="true">+</span></button>
       <div class="counter"><div><strong>Tool calls</strong><span id="tool-note">None in this chat</span></div><b id="tool-count">0</b></div>
       <h2 class="side-title">History</h2>

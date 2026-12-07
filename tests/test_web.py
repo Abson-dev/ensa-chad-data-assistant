@@ -1,6 +1,7 @@
 """The web app's server: accounts, sign-in, sessions, private chats, streaming, limits and the startup rule."""
 import sqlite3
 import threading
+from pathlib import Path
 
 import app as webapp
 import pytest
@@ -277,6 +278,28 @@ def test_security_headers_and_no_external_scripts(tmp_path):
     assert r.headers["x-content-type-options"] == "nosniff"
     assert "http://" not in r.text and "https://" not in r.text
     assert c.get("/api/status").headers["cache-control"] == "no-store"
+
+
+def test_the_logo_is_served_under_the_policy_and_used_by_the_page_and_the_docs(tmp_path):
+    c = TestClient(webapp.create_app(store(tmp_path), scripted(), tmp_path))
+    page = c.get("/").text
+    assert '<link rel="icon" type="image/svg+xml" href="/static/logo.svg">' in page
+    assert page.count('src="/static/logo.svg"') == 2  # the sign-in card and the side bar
+    # Served before sign-in, as an image the policy allows, with nothing in it that could run or load.
+    r = c.get("/static/logo.svg")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
+    assert "img-src 'self'" in r.headers["content-security-policy"]
+    assert r.content.startswith(b"<svg") and b"<script" not in r.content and b"href" not in r.content
+    assert b"#2D7A46" in r.content
+    root = Path(webapp.__file__).parents[1]
+    assert '<img src="web/static/logo.svg"' in (root / "README.md").read_text(encoding="utf-8").splitlines()[0]
+    assert '<img src="../web/static/logo.svg"' in (root / "docs" / "agent-card.md").read_text(encoding="utf-8").splitlines()[0]
+
+
+def test_the_palette_is_the_green_of_the_logo():
+    css = (Path(webapp.__file__).parent / "static" / "styles.css").read_text(encoding="utf-8")
+    assert "--green: #2D7A46" in css and "--side: #1E3A2A" in css
+    assert "#0F7C80" not in css and "#17324D" not in css  # the teal and navy of the WFP assistant
 
 
 @pytest.mark.parametrize(("name", "needle"), [("AuthenticationError", "ANTHROPIC_API_KEY"), ("RateLimitError", "rate limit"),

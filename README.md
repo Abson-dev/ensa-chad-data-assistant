@@ -1,3 +1,5 @@
+<img src="web/static/logo.svg" alt="" width="64" height="64">
+
 # ENSA data assistant
 
 [![Tests](https://github.com/Abson-dev/ensa-chad-data-assistant/actions/workflows/tests.yml/badge.svg)](https://github.com/Abson-dev/ensa-chad-data-assistant/actions/workflows/tests.yml)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Added:** a logo (a green speech bubble with a bowl of grain), served by the app as `web/static/logo.svg`: the browser tab icon, the side bar, the sign-in card, and the top of the README and the agent card.
+- **Changed:** the web app takes the green of its logo (`#2D7A46`, side bar `#1E3A2A`, with darker and paler variants) instead of the teal and navy it shared with the WFP Chad assistant; every text colour keeps a WCAG AA contrast. The charts use the same green for the October rounds.
 - **Changed:** the chats are kept per account on the server (`accounts.sqlite` in the state folder), visible to their owner only, on any computer, and can be deleted (`/api/chats`, `/api/chats/{id}`); the browser keeps none, and the chats saved by earlier versions are cleared from it. The model's history comes from the server's copy of the chat, not from the browser; errors and the fixed example are left out of it. At most 200 chats are kept per account (`max_chats_per_user`).
 - **Added:** an opinion under each answer (useful or not, with an optional comment), kept with the turn and in `feedback.jsonl` in the state folder, with the account, the question, the answer, the tool calls, the check, the caveats and the provenance from the server's copy (`/api/feedback`).
 - **Added:** the welcome page says what the figures are and are not (survey estimates from the harmonised rounds, preliminary, not official ENSA or SISAAP results; some rounds unweighted, no confidence interval, small groups hidden; they describe without explaining), with links to the example and the information pages above the four starter questions. The side bar shows the questions asked today ("Questions today: n of N"), the account, "Change password", "Sign out" and the data note.
