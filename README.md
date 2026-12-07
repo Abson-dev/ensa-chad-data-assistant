@@ -14,9 +14,11 @@ Ask, in plain English or French, how the ENSA Chad food security surveys were me
 
 It is the AI companion of the [ENSA Chad harmonisation](https://github.com/Abson-dev/ensa-chad-harmonization), which turns 14 survey rounds (October 2018 to October 2025) into comparable files. This repository holds code and documentation only. The survey data belong to their owners (SISAAP / WFP) and are not here.
 
+![The home page of the web app, on synthetic data](docs/screenshots/home.png)
+
 ![An answer with a chart split by season, on synthetic data](docs/screenshots/trend-chart.png)
 
-*Synthetic data and a scripted reply (or the server's fixed example), as in every screenshot here.*
+*Synthetic data and a scripted reply (or the server's fixed example), as in every screenshot here: no figure is real. `python docs/make_screenshots.py` takes them again.*
 
 > **Status: tested offline, not yet with the live model.** The tools, the web app, the build and the security rules are tested. The quality of the model's own answers is not, because no API key has been available. Run [the evals](#test-it) before relying on it.
 
@@ -108,6 +110,8 @@ In the web app, the welcome page shows what the figures are and are not (survey 
 | **A new round** | `suggest_mapping` | A draft of the crosswalk, for a person to review |
 | **Context** | `search_documents`, `list_documents` | Passages of the [reference documents](#reference-documents) (definitions, methods, thresholds, history), and their catalogue |
 | **The reader** | `publish_result` | The checked table and chart under the answer |
+
+![Regions ranked on one indicator, with the hidden regions left out, on synthetic data](docs/screenshots/region-ranking.png)
 
 ![Tracing how a variable was merged, on synthetic data](docs/screenshots/merge-trace.png)
 
@@ -261,6 +265,7 @@ Only the evals say how good the model's answers are, and they have not been run 
 ├── skill/                 the same tools as a skill for any assistant
 ├── references/            metadata of the reference documents, extra collections, French and English synonyms
 ├── demo/                  the invented survey and documents behind the demo and the tests
+├── docs/                  agent card, partner installation, screenshots and the script that takes them
 ├── tests/, evals/         offline tests; live evals and the mapping backtest
 ├── data/, demo_data/      generated, not versioned
 ├── documents/             the reference documents (PDFs), not versioned
