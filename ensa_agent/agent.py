@@ -33,8 +33,8 @@ class Answer:
     output_tokens: int = 0
     refused: bool = False
     published: dict | None = None
-    # Which figures of the answer were found in this question's tool results, with their unit, and whether the
-    # changes it writes go the way their figures go (grounding.check).
+    # Which figures of the answer were found in this question's tool results, with their unit, which only in the
+    # reference documents it searched, and whether the changes it writes go the way their figures go (grounding.check).
     grounding: dict = field(default_factory=grounding.empty)
     # The caveats of every tool result of the question, shown to the reader whatever the model wrote or published.
     caveats: list[str] = field(default_factory=list)
@@ -46,6 +46,9 @@ class Answer:
     provenance: dict = field(default_factory=dict)
     # The figure check sent a first answer back to be corrected (revision_request).
     revised: bool = False
+    # The reference documents the answer cites, among those its searches returned (tools.cited_documents): id,
+    # title, organisation, year, pages, link and licence.
+    documents: list[dict] = field(default_factory=list)
 
 
 REVISE = ("Check of your answer by the server, before the reader sees it:\n{items}\nCorrect each of these from the tool "
@@ -115,7 +118,8 @@ class EnsaAgent:
                 # One chance, if a model call is left, to correct a change in the wrong direction or a wrong unit.
                 if not revised and last.stop_reason == "end_turn" and last.text and i < self.max_iterations - 1:
                     request = revision_request(grounding.check(last.text, list(tools.OUTPUTS),
-                                                               unchecked=[question] + earlier))
+                                                               unchecked=[question] + earlier,
+                                                               documents=list(tools.DOC_OUTPUTS)))
                     if request:
                         revised = True
                         messages = messages + self.provider.assistant_message(last) + [{"role": "user", "content": request}]
@@ -138,10 +142,11 @@ class EnsaAgent:
                 text = (text + "\n\n[Stopped at the limit for one question: narrow it and ask again.]").strip()
         # Every figure of the answer must come from this question's tool results. The instructions are not a source
         # (a fact they state must come back from a tool), and neither are the question and the earlier turns: a
-        # figure found only there is reported apart.
+        # figure found only there is reported apart, and so is one found only in the reference documents.
         checked = grounding.empty()
         if text and not refused:
-            checked = grounding.check(text, list(tools.OUTPUTS), unchecked=[question] + earlier)
+            checked = grounding.check(text, list(tools.OUTPUTS), unchecked=[question] + earlier,
+                                      documents=list(tools.DOC_OUTPUTS))
         # Keep only the question and the final answer in the history (append-only).
         self.history += [{"role": "user", "content": question}, {"role": "assistant", "content": text or "(no text)"}]
         published = tools.PUBLISHED[0] if tools.PUBLISHED else results.default_publication(
@@ -151,7 +156,8 @@ class EnsaAgent:
         return Answer(text, list(tools.TRACE), usage.input_tokens, usage.output_tokens, refused, published, checked,
                       tools.caveats(), cache_read_tokens=usage.cache_read_tokens,
                       cache_creation_tokens=usage.cache_creation_tokens,
-                      provenance=tools.provenance() if tools.RESULTS else {}, revised=revised)
+                      provenance=tools.provenance(), revised=revised,
+                      documents=tools.cited_documents(text) if text and not refused else [])
 
     def reset(self) -> None:
         self.history.clear()

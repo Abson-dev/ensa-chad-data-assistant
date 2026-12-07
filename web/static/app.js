@@ -124,8 +124,16 @@
     if (g.skipped) notChecked.push(`${g.skipped} not checked: small whole numbers and years`);
     if (g.unit_unchecked) notChecked.push(`${g.unit_unchecked} with a unit not checked`);
     const skipped = notChecked.length ? ` (${notChecked.join("; ")}).` : ".";
-    if (g.ok) return [el("p", "grounding ok", (g.checked === 1 ? "The figure of this answer was found in the tool results"
+    // Figures found only in the reference documents are not data figures: named apart, attributed to their document.
+    const docs = g.from_documents || [];
+    const fromDocs = () => {
+      const p = el("p", "grounding documents", `From the reference documents, not the data: ${docs.join(", ")} (attributed to their document, not checked against the tables).`);
+      p.title = "These figures are in the passages of the documents the assistant searched, not in the data tool results.";
+      return p;
+    };
+    if (g.ok && !docs.length) return [el("p", "grounding ok", (g.checked === 1 ? "The figure of this answer was found in the tool results"
       : `All ${g.checked} figures of this answer were found in the tool results`) + skipped)];
+    if (g.ok) return (g.checked > docs.length ? [el("p", "grounding ok", "The other figures of this answer were found in the data tool results" + skipped)] : []).concat([fromDocs()]);
     const out = [];
     if (g.direction_mismatch && g.direction_mismatch.length) {
       const p = el("p", "grounding warn direction", `The direction does not match the figures, check before use: ${g.direction_mismatch.map((s) => `“${s}”`).join(" ")}`);
@@ -147,6 +155,7 @@
       p.title = "These figures appear in what was asked or said before, not in this question's tool results.";
       out.push(p);
     }
+    if (docs.length) out.push(fromDocs());
     return out;
   }
 
@@ -154,17 +163,40 @@
   function day(stamp) { return stamp ? String(stamp).slice(0, 10) : "unknown"; }
   function span(rounds) { return rounds.length <= 3 ? rounds.join(", ") : `${rounds[0]} to ${rounds[rounds.length - 1]} (${rounds.length} rounds)`; }
   function provenance(p) {
-    if (!p || !p.data) return null;
+    if (!p || (!p.data && !("documents" in p))) return null;
     const parts = [];
     if (p.tables && p.tables.length) parts.push("Tables: " + p.tables.map((t) => `${t.tool}(${Object.entries(t.args || {}).map(([k, v]) => `${k}=${v}`).join(", ")})`).join("; "));
     if (p.rounds && p.rounds.length) parts.push("Rounds: " + span(p.rounds));
-    const d = p.data, a = p.assistant || {};
-    parts.push(`Data: ${d.mode}, built ${day(d.built_at)} from the pipeline run of ${day(d.pipeline_run)}, Stata check ${day(d.stata_checked_at)}, fingerprint ${d.fingerprint}`);
+    const d = p.data, a = p.assistant || {}, x = p.documents;
+    if (d) parts.push(`Data: ${d.mode}, built ${day(d.built_at)} from the pipeline run of ${day(d.pipeline_run)}, Stata check ${day(d.stata_checked_at)}, fingerprint ${d.fingerprint}`);
+    if ("documents" in p) parts.push(x ? `Documents: index built ${day(x.built_at)}, ${x.documents} documents, ${Number(x.passages).toLocaleString("en-US")} passages, manifest ${x.manifest_fingerprint}` : "Documents: no index on this computer");
     parts.push(`Assistant: ${a.version}, commit ${a.commit}`);
     if (p.model) parts.push(`Model: ${p.model}`);
     const e = el("p", "provenance", "Provenance. " + parts.join(". ") + ".");
     e.title = "Where these figures come from: the tool calls, the rounds, the build of the tables and the version of the assistant.";
     return e;
+  }
+
+  // The reference documents the answer cites (ensa_agent/tools.cited_documents), with a link to their source. Only
+  // http(s) links are made: a link comes from the manifest, never from the model.
+  function cited(entry) {
+    const docs = entry.documents || [];
+    if (!docs.length) return null;
+    const box = el("div", "documents-cited");
+    box.append(el("p", "documents-title", "Documents cited"));
+    const ul = el("ul");
+    docs.forEach((d) => {
+      const li = el("li");
+      const label = `${d.title}, ${d.organisation}, ${d.year}, p. ${(d.pages || []).join(", ")}`;
+      if (/^https?:\/\//i.test(d.url || "")) {
+        const a = el("a", "", label);
+        a.href = d.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+        li.append(a);
+      } else li.append(document.createTextNode(label));
+      ul.append(li);
+    });
+    box.append(ul);
+    return box;
   }
 
   // The caveats every tool stored with its result, sent by the server whatever the model wrote or published.
@@ -246,6 +278,8 @@
         a.append(r);
       }
       a.append(...grounding(entry));
+      const docs = cited(entry);
+      if (docs) a.append(docs);
       const cav = caveats(entry);
       if (cav) a.append(cav);
       const prov = provenance(entry.provenance);

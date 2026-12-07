@@ -4,7 +4,9 @@ Names, dates, hashes and versions only, never a value of the data:
 - the tables used: the tool and its arguments, and the rounds each covers;
 - the version of the data: demo or real, when the tables were built, the pipeline run and the Stata check they come
   from (build_info.json), and a fingerprint of the table files (SHA-256), which changes whenever any of them does;
-- the version of the assistant: the package version and the git commit checked out.
+- the version of the assistant: the package version and the git commit checked out;
+- when the question searched the reference documents, the version of their index: build date, fingerprint of the
+  manifest rows indexed, documents and passages (documents.info).
 The caveats of each table (unweighted rounds, hidden cells, seasons) travel with it apart (tools.caveats).
 """
 from __future__ import annotations
@@ -104,8 +106,13 @@ def line(p: dict) -> str:
         parts.append("Tables: " + "; ".join(calls))
     if p.get("rounds"):
         parts.append("Rounds: " + span(p["rounds"]))
-    d, a = p["data"], p["assistant"]
-    parts.append(f"Data: {d['mode']}, built {_date(d['built_at'])} from the pipeline run of {_date(d['pipeline_run'])}, "
-                 f"Stata check {_date(d['stata_checked_at'])}, fingerprint {d['fingerprint']}")
+    if d := p.get("data"):
+        parts.append(f"Data: {d['mode']}, built {_date(d['built_at'])} from the pipeline run of {_date(d['pipeline_run'])}, "
+                     f"Stata check {_date(d['stata_checked_at'])}, fingerprint {d['fingerprint']}")
+    if "documents" in p:
+        x = p["documents"]
+        parts.append(f"Documents: index built {_date(x['built_at'])}, {x['documents']} documents, {x['passages']:,} passages, "
+                     f"manifest {x['manifest_fingerprint']}" if x else "Documents: no index on this computer")
+    a = p["assistant"]
     parts.append(f"Assistant: {a['version']}, commit {a['commit']}")
     return "Provenance. " + ". ".join(parts) + "."

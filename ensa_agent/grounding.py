@@ -13,6 +13,10 @@ results behind them. A number found only in the question or an earlier turn is r
 or an earlier turn, not checked"); a number found nowhere is unverified. It is a warning, not a proof: a number can
 be found by chance, and the check cannot tell whether a found number is used in the right place.
 
+The reference documents (search_documents, list_documents) are not data sources either. A figure found in the data
+tool results is a data figure; one found only in the passages of the documents returned for this question is reported
+apart, "from documents": a figure the answer must attribute to its document, not a verified data figure.
+
 How a figure is read:
 - Precision: a figure matches a source value when it is that value rounded as written (an integer within 0.5, one
   decimal within 0.05, and so on). Scale words and suffixes, with or without a space, multiply it: 2.5M, 1.2bn, 3k,
@@ -333,26 +337,31 @@ def directions(answer: str) -> tuple[int, list[str]]:
     return checked, wrong
 
 
-def check(answer: str, sources: list[str | Source], unchecked: list[str] | None = None) -> dict:
+def check(answer: str, sources: list[str | Source], unchecked: list[str] | None = None,
+          documents: list[str] | None = None) -> dict:
     """Look for each figure of the answer in the sources (this question's tool outputs), with its unit, and check the
     direction of the changes it writes.
 
     unchecked: texts that may contain a figure but cannot vouch for it (the question, earlier turns).
+    documents: what the document tools returned for this question: a figure found there and not in the sources is
+    "from documents".
     Returns {checked: numbers looked for, skipped: numbers not looked for (small whole numbers, years),
-    unverified: found nowhere, from_question: found only in the unchecked texts, unit_mismatch: a percentage found
-    only as a count or a count only as a percentage (these three lists as written), unit_unchecked: figures written
+    unverified: found nowhere, from_question: found only in the unchecked texts, from_documents: found only in the
+    documents (not in the sources), unit_mismatch: a percentage found
+    only as a count or a count only as a percentage (these four lists as written), unit_unchecked: figures written
     with a unit and found only among values of unknown unit, directions_checked: changes "from X to Y" checked,
     direction_mismatch: the sentences whose direction word contradicts their figures,
-    ok: every number looked for was found in the sources with its unit, and no direction mismatch}."""
-    src, other = Sources(sources), Sources(unchecked or [])
+    ok: every number looked for was found in the sources with its unit, or in the documents, and no direction
+    mismatch}."""
+    src, other, docs = Sources(sources), Sources(unchecked or []), Sources(documents or [])
     checked, skipped, unit_unchecked = 0, 0, 0
-    unverified, from_question, unit_mismatch = [], [], []
+    unverified, from_question, from_documents, unit_mismatch = [], [], [], []
     for f in _figures(answer):
         if f.skipped:
             skipped += 1
             continue
         checked += 1
-        if f.written in unverified + from_question + unit_mismatch:
+        if f.written in unverified + from_question + from_documents + unit_mismatch:
             continue
         units = src.units_of(f)
         if units:
@@ -362,10 +371,13 @@ def check(answer: str, sources: list[str | Source], unchecked: list[str] | None 
                 else:
                     unit_mismatch.append(f.written)
             continue
-        (from_question if other.has(f) else unverified).append(f.written)
+        if docs.has(f):
+            from_documents.append(f.written)
+        else:
+            (from_question if other.has(f) else unverified).append(f.written)
     directions_checked, direction_mismatch = directions(answer)
     return {"checked": checked, "skipped": skipped, "unverified": unverified, "from_question": from_question,
-            "unit_mismatch": unit_mismatch, "unit_unchecked": unit_unchecked, "directions_checked": directions_checked,
+            "from_documents": from_documents, "unit_mismatch": unit_mismatch, "unit_unchecked": unit_unchecked, "directions_checked": directions_checked,
             "direction_mismatch": direction_mismatch,
             "ok": not unverified and not from_question and not unit_mismatch and not direction_mismatch}
 

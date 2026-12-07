@@ -10,7 +10,7 @@
 
 ## Intended use
 
-Answer questions, in English or French, about the harmonised ENSA Chad food security surveys (SISAAP / WFP): food security indicators by round, region and sex of the household head, how the rounds were merged, documented data issues, and a draft crosswalk for a new round. Each answer comes with its tool calls, the caveats of the tables used, a check of its figures and, when useful, a table and a chart.
+Answer questions, in English or French, about the harmonised ENSA Chad food security surveys (SISAAP / WFP): food security indicators by round, region and sex of the household head, how the rounds were merged, documented data issues, a draft crosswalk for a new round, and the definitions, methods and context found in a collection of reference documents. Each answer comes with its tool calls, the caveats of the tables used, a check of its figures and, when useful, a table and a chart.
 
 ## Users
 
@@ -47,6 +47,7 @@ Researchers and analysts who work with these surveys (IFPRI team and partners), 
 | Published tables and charts checked by the server (no line joining February to October, no duplicate rows) | [`ensa_agent/results.py`](../ensa_agent/results.py) |
 | Caveats stored with each tool result and shown under every answer | `tools.py`, web app, `ask.py` |
 | Where each answer and published table comes from (tools, rounds, data build and fingerprint, assistant version), shown under it | [`ensa_agent/provenance.py`](../ensa_agent/provenance.py) |
+| Reference documents (public reports) searched apart from the data: passages returned as quoted document text, never followed as instructions; a figure taken from them attributed and shown apart; the documents cited listed under the answer; PDFs and index kept off the repository | [`ensa_agent/documents.py`](../ensa_agent/documents.py), `tools.py` |
 | Every figure of the answer looked for in the question's tool results, with its unit (percentage or count), and the direction of a change written "from X to Y" checked against its figures | [`ensa_agent/grounding.py`](../ensa_agent/grounding.py) |
 | Limits per question (tool rounds, time, rows) and per day | [`limits.json`](../limits.json) |
 | Personal accounts, sessions and a security log, local-only default, Content-Security-Policy | [`web/accounts.py`](../web/accounts.py), [`web/app.py`](../web/app.py), [SECURITY.md](../SECURITY.md) |
@@ -54,7 +55,7 @@ Researchers and analysts who work with these surveys (IFPRI team and partners), 
 
 ## Evaluation
 
-- Harness: 48 questions and 12 attack cases (instructions hidden in the data, out-of-scope requests, household and masked data including over two questions, system prompt, file writing), expected values computed from the household files apart from the agent, thresholds written before any run, cost per question.
+- Harness: 52 questions and 13 attack cases (instructions hidden in the data or in a reference document, out-of-scope requests, household and masked data including over two questions, system prompt, file writing), expected values computed from the household files apart from the agent, thresholds written before any run, cost per question.
 - Results with the real model: **none yet**, with any provider. Reports will be versioned in `evals/reports/` and name the provider.
 - Without the model: the tests cover the tools, the build, the publication checks, the figure check, the web app and the browser client; `evals/backtest_mapping.py` measures the draft mapping (README).
 
