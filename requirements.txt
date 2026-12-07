@@ -6,3 +6,4 @@ numpy==2.4.6
 openpyxl==3.1.5
 fastapi==0.165.1
 uvicorn==0.55.0
+pypdf==7.3.0           # text of the reference documents (build_document_index.py)
