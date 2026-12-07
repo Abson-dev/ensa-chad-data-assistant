@@ -191,6 +191,12 @@ def figure_check(rows: list[dict]) -> dict:
             "answers_sent_back_for_correction": sum(bool(r.get("revised")) for r in valid)}
 
 
+def prices_for(prices: dict, model: str) -> dict:
+    """The prices of evals/prices.json when they are those of the model that runs; otherwise none, so that a dry run
+    or another model gets token counts and no cost computed from the wrong prices."""
+    return prices if prices.get("model") == model else {}
+
+
 def cost(tokens: dict, prices: dict) -> float | None:
     """US dollars for one question, when every price of evals/prices.json is set; otherwise None."""
     p = prices.get("usd_per_million_tokens", {})
@@ -307,6 +313,7 @@ def run(a: argparse.Namespace) -> int:
     if a.dry_run:
         from scripted_model import ScriptedClient
     model = "dry-run" if a.dry_run else agent_mod.MODEL
+    prices = prices_for(prices, model)
     # A dry run goes through the agent's own tool loop and the Anthropic provider, with a scripted client.
     provider = "scripted" if a.dry_run else llm.settings().provider
     paid = "" if a.dry_run or provider != "anthropic" else ": paid API calls"
