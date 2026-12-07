@@ -1,5 +1,8 @@
-"""The parts of the web app taken from the WFP Chad assistant: the fixed example."""
+"""The parts of the web app taken from the WFP Chad assistant: the fixed example and the information pages."""
+import app as webapp
 from webutil import client, signed_in, store
+
+from ensa_agent import tools
 
 
 def test_the_example_needs_no_model_and_every_figure_is_found(tmp_path):
@@ -29,3 +32,29 @@ def test_the_example_does_not_count_against_the_daily_limit(tmp_path):
 
 def test_the_example_needs_an_account(tmp_path):
     assert client(store(tmp_path), tmp_path).post("/api/example").status_code == 401
+
+
+def test_about_gives_the_data_the_rounds_the_tables_and_the_tools(tmp_path):
+    a = signed_in(tmp_path).get("/api/about").json()
+    assert a["data"]["synthetic"] and a["data"]["fingerprint"] and a["data"]["rounds"] == len(a["rounds"]) == 14
+    assert {"round_id", "round", "season", "households", "weighted"} <= set(a["rounds"][0])
+    assert {"indicators.csv", "crosswalk.csv", "stata_*.csv", "data_issues.csv"} <= {t["name"] for t in a["tables"]}
+    assert {t["name"] for t in a["tools"]} == {t.name for t in tools.TOOLS} and all(t["does"].endswith(".") for t in a["tools"])
+    assert a["limits"]["questions_per_day_per_user"] > 0 and a["limits"]["small_cells"]["min_households"] == 30
+    assert a["agent"]["version"] and a["agent"]["commit"]
+
+
+def test_about_needs_an_account(tmp_path):
+    assert client(store(tmp_path), tmp_path).get("/api/about").status_code == 401
+
+
+def test_about_holds_names_not_values(tmp_path):
+    """The pages give names, dates and counts of rounds and households, never an indicator value."""
+    text = signed_in(tmp_path).get("/api/about").text
+    values = tools._indicators()["value"].dropna()
+    assert not any(f"{v:.1f}" in text for v in values if v not in {round(v)} and v > 13)
+
+
+def test_the_first_sentence_of_a_tool():
+    assert webapp.first_sentence("Rules (e.g. why a variable\n\nis missing). More here.") == "Rules (e.g. why a variable is missing)."
+    assert webapp.first_sentence("No full stop") == "No full stop."

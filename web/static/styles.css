@@ -130,3 +130,14 @@ button.link:hover { color: var(--navy); }
 .side-nav button:hover { background: var(--navy-2); color: #fff; }
 .example-tag { margin: .4rem 0 0; color: var(--muted); font-size: .76rem; text-align: right; }
 @media (max-width: 760px) { .side-nav { display: none; } }
+
+/* The information pages */
+.info { flex: 1; overflow-y: auto; padding: 1.2rem 1.5rem; }
+#info-body { max-width: 860px; margin: .6rem auto 0; }
+#info-body h2 { color: var(--navy); margin: .2rem 0 .6rem; }
+#info-body h3 { color: var(--navy); margin: 1.2rem 0 .4rem; font-size: 1rem; }
+#info-body li { margin-bottom: .3rem; }
+#info-body code { background: var(--teal-pale); color: var(--teal-dark); padding: 0 .25rem; border-radius: 4px; font-size: .86em; }
+#info-body .table-wrap table.md { margin: 0; }
+.back { display: block; max-width: 860px; margin: 0 auto; }
+@media (max-width: 760px) { .info { padding: 1rem; } }

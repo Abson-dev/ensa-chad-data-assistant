@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -31,7 +32,7 @@ sys.path.insert(0, str(AGENT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from accounts import AccountError, Accounts, default_state  # noqa: E402
 
-from ensa_agent import agreement, tools  # noqa: E402
+from ensa_agent import agreement, provenance, tools  # noqa: E402
 
 STATIC = Path(__file__).with_name("static")
 # Accounts, daily counts and the security log stay on this computer, never in the repository (accounts.default_state:
@@ -41,6 +42,20 @@ COOKIE = "ensa_agent_session"
 CSP = "; ".join(["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
                  "font-src 'self'", "connect-src 'self'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
                  "form-action 'self'"])
+
+
+# What each table of data/ holds, for the "Rounds and data" page (names only, never a value).
+TABLES = [("indicators.csv", "The indicators by round: national, by region and by sex of the household head, with the households behind each value"),
+          ("indicator_catalog.csv", "The definition and unit of each indicator"),
+          ("rounds.csv", "The rounds: season, questionnaire generation, households, sampling weight, fieldwork window"),
+          ("crosswalk.csv", "The harmonisation rules: for each variable and round, the source variable and the method"),
+          ("recode_*.csv", "The code lists behind the recodes"),
+          ("variable_details.csv", "The inventory of the original variables (names and question labels)"),
+          ("stata_*.csv", "The independent Stata check of the merge"),
+          ("qc/*.csv", "Quality checks by domain and round: completeness, agreement with the analysts' variables"),
+          ("data_issues.csv", "The data issues documented during the harmonisation"),
+          ("new_rounds/*.csv", "Metadata of new rounds not yet merged, for draft mappings")]
+ROUND_COLUMNS = ("round_id", "round", "season", "generation", "households", "weighted", "fieldwork_start", "fieldwork_end")
 
 
 class Chat(BaseModel):
@@ -82,6 +97,27 @@ def clean_history(history: list[dict]) -> list[dict]:
     while turns and turns[0]["role"] != "user":
         turns.pop(0)
     return turns
+
+
+def first_sentence(doc: str) -> str:
+    """The first sentence of a tool's description, for the "Rounds and data" page."""
+    # The SDK splits a docstring's first line from the rest with a blank line, even mid-sentence: join them again.
+    # A sentence ends at a full stop followed by a capital letter, so "e.g. why" does not end one.
+    text = " ".join(doc.split())
+    return re.split(r"(?<=[\w)])\.\s+(?=[A-Z])", text, maxsplit=1)[0].rstrip(".") + "."
+
+
+def about_data() -> dict | None:
+    """The version of the tables, their rounds and what each table holds, or None when they are not built."""
+    try:
+        agreement.require(tools.DATA)
+        rounds = tools._table("rounds.csv")
+        info = {**tools.build_info(), **provenance.data(tools.DATA)}
+    except (FileNotFoundError, agreement.AgreementError):
+        return None
+    tables = [{"name": name, "holds": holds} for name, holds in TABLES if any(tools.DATA.glob(name))]
+    cols = [c for c in ROUND_COLUMNS if c in rounds]
+    return {"info": info, "rounds": rounds[cols].to_dict(orient="records"), "tables": tables}
 
 
 def default_agent_factory():
@@ -177,6 +213,19 @@ def create_app(accounts: Accounts | None = None, agent_factory: Callable = defau
             info = None
         return {"locked": False, "user": u, "has_api_key": bool(os.environ.get("ANTHROPIC_API_KEY")),
                 "data": info, "tools": [t.name for t in tools.TOOLS], "limits": tools.LIMITS, "usage": accounts.usage(u)}
+
+    # ---- Pages and the fixed example ---------------------------------------------------------------------------
+
+    @app.get("/api/about")
+    def about(request: Request):
+        """What the "How it works" and "Rounds and data" pages show: the data version, the rounds, the tables, the
+        tools and the limits."""
+        user_of(request)
+        found = about_data()
+        described = [{"name": t.name, "does": first_sentence(t.description or "")} for t in tools.TOOLS]
+        return {"data": found and found["info"], "rounds": found["rounds"] if found else [],
+                "tables": found["tables"] if found else [], "tools": described, "limits": tools.LIMITS,
+                "agent": provenance.assistant()}
 
     # ---- The fixed example -----------------------------------------------------------------------------------
 

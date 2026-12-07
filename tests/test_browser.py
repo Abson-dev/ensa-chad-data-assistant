@@ -260,3 +260,19 @@ def test_the_example_opens_from_the_side_bar_without_a_model(page):
     assert "Model: none (fixed example)" in turn.locator(".a > .provenance").text_content()
     assert page.locator(".history li").count() == 1 and page.locator("#tool-count").text_content() == "4"
     assert not page.problems and not page.outside
+
+
+def test_how_it_works_and_rounds_pages(page):
+    page.locator(".side-nav [data-open=how]").click()
+    page.locator("#info-body h2").wait_for()
+    assert page.locator("#info-body h2").text_content() == "How it works" and page.locator("#welcome").is_hidden()
+    assert page.locator("#info-body [data-fill=min_households]").text_content() == "30"
+    assert page.locator("#info-body [data-fill=questions_per_day_per_user]").text_content() == "50"
+    page.locator(".side-nav [data-open=rounds]").click()
+    page.locator("#info-body table").wait_for()
+    body = page.locator("#info-body").text_content()
+    assert page.locator("#info-body tbody tr").count() == 14 and "get_indicator" in body and "crosswalk.csv" in body
+    assert "Assistant version" in body and "Fingerprint of the tables" in body and "SYNTHETIC" in body
+    page.click("#info-back")
+    assert page.locator("#info").is_hidden() and page.locator("#welcome").is_visible()
+    assert not page.problems and not page.outside

@@ -238,6 +238,8 @@
     $("tool-note").textContent = n ? "In this chat" : "None in this chat";
   }
   function paintAll() {
+    $("info").hidden = true;
+    $("thread").hidden = false;
     const thread = $("thread");
     thread.textContent = "";
     $("welcome").hidden = !!(current && current.turns.length);
@@ -251,7 +253,7 @@
     if (!current) { current = { title: question.slice(0, 60), turns: [] }; chats.unshift(current); }
     running = true;
     $("send").disabled = true;
-    $("welcome").hidden = true;
+    $("welcome").hidden = true; $("info").hidden = true; $("thread").hidden = false;
     // The fixed example is not the model's answer: it is not sent back as history.
     const history = current.turns.flatMap((t) => (t.error || t.example ? [] : [{ role: "user", content: t.question }, { role: "assistant", content: t.text || "(no text)" }]));
     const live = el("article", "turn");
@@ -317,8 +319,62 @@
     paintAll();
   }
 
+  // "How it works" and "Rounds and data", filled from /api/about.
+  async function showInfo(kind) {
+    const body = $("info-body");
+    body.textContent = "";
+    $("welcome").hidden = true; $("thread").hidden = true; $("info").hidden = false;
+    let about = {};
+    try {
+      const res = await fetch("/api/about");
+      if (res.status === 401) { boot(); return; }
+      about = await res.json();
+    } catch (e) { /* the page still shows its fixed text */ }
+    const data = about.data || {}, lim = about.limits || {}, cells = lim.small_cells || {};
+    if (kind === "how") {
+      body.append($("how-it-works").content.cloneNode(true));
+      body.querySelectorAll("[data-fill]").forEach((n) => {
+        const k = n.dataset.fill, v = [data[k], lim[k], cells[k]].find((x) => x !== undefined && x !== null);
+        if (v !== undefined) n.textContent = String(v);
+      });
+      return;
+    }
+    body.append(el("h2", "", "Rounds and data"));
+    body.append(el("p", "", data.built_at
+      ? `${data.rounds} rounds, ${Number(data.households).toLocaleString("en-US")} households, ${data.indicators} indicators. Tables built ${day(data.built_at)} from the pipeline run of ${day(data.pipeline_run)}; Stata check of the merge ${day(data.stata_checked_at)}.`
+      : "The agent's tables are not built: run python build_agent_data.py."));
+    if (data.synthetic) body.append(el("p", "error", "SYNTHETIC DEMO DATA: every value is invented."));
+    const agent = about.agent || {};
+    body.append(el("p", "muted", `Assistant version ${agent.version || "unknown"}, commit ${agent.commit || "unknown"}. `
+      + `Fingerprint of the tables: ${data.fingerprint || "unknown"}. Each answer and each published table shows these, with the rounds it covers.`));
+    const rows = about.rounds || [];
+    if (rows.length) {
+      body.append(el("h3", "", "The rounds"));
+      const names = { round_id: "Id", round: "Round", season: "Season", generation: "Questionnaire", households: "Households", weighted: "Weighted", fieldwork_start: "Fieldwork from", fieldwork_end: "to" };
+      const cols = Object.keys(rows[0]);
+      const t = el("table", "md"), head = t.createTHead().insertRow();
+      cols.forEach((c) => head.append(el("th", "", names[c] || c)));
+      const tb = t.createTBody();
+      rows.forEach((r) => { const tr = tb.insertRow(); cols.forEach((c) => { tr.insertCell().textContent = fmt(r[c]); }); });
+      const wrap = el("div", "table-wrap");
+      wrap.append(t);
+      body.append(wrap);
+      body.append(el("p", "muted", "February rounds fall in the lean season, October rounds after the harvest: compare within a season. A new questionnaire generation can change how a variable was asked; the merge rules say how it was harmonised. Unweighted rounds have no usable sampling weight."));
+    }
+    if ((about.tables || []).length) {
+      body.append(el("h3", "", "The tables the assistant reads"));
+      const ul = el("ul");
+      about.tables.forEach((t) => { const li = el("li"); li.append(el("code", "", t.name), document.createTextNode(" " + t.holds + ".")); ul.append(li); });
+      body.append(ul);
+    }
+    body.append(el("h3", "", "The assistant's tools"));
+    const ul = el("ul");
+    (about.tools || []).forEach((t) => { const li = el("li"); li.append(el("code", "", t.name), document.createTextNode(" " + t.does)); ul.append(li); });
+    body.append(ul);
+  }
+
   function open(kind) {
-    if (kind === "example") showExample();
+    if (kind === "example") showExample(); else showInfo(kind);
   }
 
   function show(id) { ["lock", "change", "app"].forEach((x) => { $(x).hidden = x !== id; }); }
@@ -358,6 +414,7 @@
   }
 
   document.querySelectorAll("[data-open]").forEach((b) => { b.onclick = () => open(b.dataset.open); });
+  $("info-back").onclick = () => paintAll();
   $("ask").addEventListener("submit", (e) => { e.preventDefault(); const q = $("question").value.trim(); if (q) { $("question").value = ""; ask(q); } });
   $("question").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("ask").requestSubmit(); } });
   $("new-chat").onclick = () => { if (!running) { current = null; paintAll(); $("question").focus(); } };

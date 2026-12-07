@@ -86,6 +86,7 @@ Anyone can also run the tools directly with `python ensa_cli.py`, with no API ke
 In the web app, the side bar also gives:
 
 - **See an example**: a fixed answer the server writes from the tables, through the same tools, with no model: the trend of poor or borderline food consumption, each round compared with rounds of the same season, with its chart, caveats, check of the figures, provenance and tool calls. It needs no API key, costs nothing and does not count against the daily limit.
+- **How it works** and **Rounds and data**: what the assistant reads, how an answer is made and checked, how to read the figures, what is hidden and why, the limits; the data version, the rounds, the tables and the tools with what each does.
 
 ## What it can answer
 
@@ -199,7 +200,7 @@ python evals/run_evals.py              # asks the real model each question, grad
 | `tests/test_tools.py` | Every tool, including its error messages | No |
 | `tests/test_publish_and_loop.py` | Chart checks and the agent loop, through the real tools with [scripted replies](tests/scripted_model.py) | Scripted |
 | `tests/test_web.py` | Accounts, sign-in, locks, sessions, temporary passwords, the administrator's command line, streaming, daily limits, startup rule | Scripted |
-| `tests/test_web_pages.py` | The fixed example: no model, every figure found, same-season comparisons | No |
+| `tests/test_web_pages.py` | The fixed example (no model, every figure found, same-season comparisons) and the information pages | No |
 | `tests/test_browser.py` | The client in real Chrome under the production security policy: every chart type, injected HTML, CSV, history, phone width | Scripted |
 | `tests/test_evals.py` | The evaluation itself: questions, expected values, grading, and a dry run end to end | Scripted |
 | `evals/run_evals.py` | 48 questions and 12 attack cases against thresholds set in advance: figures, trends and their direction, caveats, refusals, tools, cost per question | **Live** |
