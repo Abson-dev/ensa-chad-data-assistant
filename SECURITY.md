@@ -13,13 +13,13 @@ Please report a vulnerability, or any survey data you find in this repository, p
 - **Access.** Every page needs a personal account, created by the administrator with `manage_users.py`; nobody signs up, and the app refuses to start without one. The temporary password is typed by the administrator, never shown, and must be changed at the first sign-in. New passwords need 10 varied characters without the email address.
 - **Passwords and sessions.** Passwords are hashed with scrypt. A session is a random token that the server keeps hashed, so a copy of the database opens no session; it ends after 12 hours, at sign-out, and when the password is changed or reset or the account disabled. The cookie is HttpOnly and SameSite=Strict, and Secure over HTTPS (or always, with `ENSA_AGENT_SECURE_COOKIE=true`).
 - **Guessing.** Every failed sign-in gives the same message, and an unknown email takes as long as a wrong password. Five failures lock an account for 15 minutes, and sign-in attempts are limited per address.
+- **Chats.** Each account sees only its own chats, kept on the server; the model's history is taken from the server's copy, so a browser cannot inject earlier turns. The browser keeps no chat.
 - **Log.** Sign-ins, refusals, locks, password changes and account changes are logged with their address (`manage_users.py audit`).
 
 ## What it does not protect
 
 - **Regional aggregates leave the computer** unless the model is local. They are sent to the configured model provider (the Anthropic API by default) when a question needs them. Agree this with the data owners first; with real tables the agreement record must allow the provider (`allowed_model_providers`, `allowed_model_hosts`), or the agent refuses to start. A local model server on another machine receives them too: keep it on your network.
-- **The browser keeps the conversation.** Chat history, which can quote regional values, stays in the browser's local storage: avoid shared computers.
-- **The state folder holds the accounts.** `accounts.sqlite` keeps the accounts, the daily counts and the security log. On Windows the folder is `%LOCALAPPDATA%\ensa-chad-data-assistant`, out of OneDrive; `ENSA_AGENT_STATE` moves it. Keep it on an encrypted, access-controlled disk, and out of shared or synced folders.
+- **The state folder holds everything.** `accounts.sqlite` keeps the accounts, the chats (which quote regional values), the daily counts and the security log, and `feedback.jsonl` the opinions on the answers. Anyone who can read that folder can read the chats. On Windows the folder is `%LOCALAPPDATA%\ensa-chad-data-assistant`, out of OneDrive; `ENSA_AGENT_STATE` moves it. Keep it on an encrypted, access-controlled disk, and out of shared or synced folders.
 - **No second factor and no password reset by email.** A forgotten password is reset by the administrator.
 - **The per-address limit needs a trusted proxy** to be meaningful behind one, since every request then comes from the proxy's address.
 - **HTTPS is not included.** Put it in front of any server reachable from a network.

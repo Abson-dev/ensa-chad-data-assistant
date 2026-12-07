@@ -51,6 +51,7 @@
         <button type="button" data-open="how">How it works</button>
         <button type="button" data-open="rounds">Rounds and data</button>
       </nav>
+      <p id="usage" class="usage"></p>
       <div class="account">
         <span id="who" class="who"></span>
         <button id="change-open" type="button">Change password</button>
@@ -62,9 +63,15 @@
     <main class="main">
       <div id="banner" class="banner" role="status" hidden></div>
       <section id="welcome" class="welcome">
-        <p id="kicker" class="kicker">ENSA Chad, 2018–2025</p>
+        <p id="kicker" class="kicker">ENSA Chad food security surveys, 2018 to 2025</p>
         <h1>Ask how the data were merged, and what they show.</h1>
         <p class="lead">A sourced answer, a chart, and the table behind it. English or French.</p>
+        <p class="caution">The figures are survey estimates from the harmonised ENSA rounds: preliminary, not official ENSA or SISAAP results. Some rounds are unweighted, there is no confidence interval here, small groups are hidden, and the figures describe changes without explaining them. Compare a round with rounds of the same season, and check the sources under each answer.</p>
+        <p class="welcome-links">
+          <button type="button" class="link" data-open="example">See an example (no API key)</button>
+          <button type="button" class="link" data-open="how">How it works</button>
+          <button type="button" class="link" data-open="rounds">Rounds and data</button>
+        </p>
         <div id="examples" class="examples"></div>
       </section>
       <section id="info" class="info" hidden>
@@ -103,7 +110,7 @@
     <p>A cell of an indicator by region or by sex of the household head with fewer than <span data-fill="min_households">30</span> households is hidden: too few households to give a reliable figure, and too few to protect them. Because the national value is published with its parts, at least one more cell of the same breakdown is hidden with it, and hidden cells show no household count, so a hidden cell cannot be worked out from the national value and the other cells. The rule is provisional, open to review by the data owners, and set in <code>limits.json</code>. The assistant will not try to estimate a hidden cell.</p>
     <h3>Limits and privacy</h3>
     <p>Each question uses at most <span data-fill="max_tool_rounds">12</span> tool rounds and <span data-fill="seconds_per_question">180</span> seconds. Each account may ask <span data-fill="questions_per_day_per_user">50</span> questions a day, and all accounts together <span data-fill="questions_per_day">300</span>. Regional aggregates are sent to the model provider to answer: the Anthropic API by default, or a local model.</p>
-    <p>Your account is personal: the administrator creates it, and sign-ins, failures and password changes are logged. Sign out on a shared computer.</p>
+    <p>Your account is personal: the administrator creates it, and sign-ins, failures and password changes are logged. Your chats and your opinions on the answers are kept with your account on the computer that runs the app, visible to you only, and not in your browser. Sign out on a shared computer.</p>
   </template>
   <script src="/static/chart.js"></script>
   <script src="/static/app.js"></script>

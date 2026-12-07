@@ -1,5 +1,6 @@
 """The browser client in real Chrome, under the production Content-Security-Policy, with scripted model replies.
 Skipped when Playwright or Chrome is not available."""
+import re
 import socket
 import tempfile
 import threading
@@ -160,8 +161,29 @@ def test_history_survives_a_reload(page):
     assert page.locator(".history li").count() == 1
     page.reload()
     page.wait_for_selector(".history li")
-    page.locator(".history button").first.click()
+    page.locator(".history li button").first.click()
+    # The chat comes from the server: wait for it before counting.
+    page.locator(".turn").first.wait_for()
     assert page.locator(".turn").count() == 1
+    assert page.evaluate("localStorage.length") == 0
+
+
+def test_chats_come_back_after_signing_in_again(page):
+    ask(page, "merged")
+    page.click("#sign-out")
+    sign_in(page)
+    page.wait_for_selector(".history li")
+    page.locator(".history li button").first.click()
+    page.locator(".turn").first.wait_for()
+    assert page.locator(".turn").count() == 1 and not page.problems
+
+
+def test_a_chat_can_be_deleted(page):
+    ask(page, "merged")
+    page.on("dialog", lambda d: d.accept())
+    page.locator(".history .delete").first.click()
+    page.locator(".history li").first.wait_for(state="detached")
+    assert page.locator("#welcome").is_visible()
 
 
 def test_new_chat_starts_empty(page):
@@ -221,7 +243,8 @@ def test_caveats_and_unchecked_figures_are_shown_whatever_the_model_wrote(page):
     assert any("Unweighted" in t for t in caveats.all_text_contents())
     page.reload()
     page.wait_for_selector(".history li")
-    page.locator(".history button").first.click()
+    page.locator(".history li button").first.click()
+    page.locator(".turn .caveats li").first.wait_for()
     assert page.locator(".turn .caveats li").count() == caveats.count() and page.locator(".turn .grounding.warn").count() == 2
     assert not page.problems
 
@@ -276,3 +299,26 @@ def test_how_it_works_and_rounds_pages(page):
     page.click("#info-back")
     assert page.locator("#info").is_hidden() and page.locator("#welcome").is_visible()
     assert not page.problems and not page.outside
+
+
+def test_the_welcome_page_warns_and_links_to_the_example_and_the_pages(page):
+    caution = page.locator(".caution").text_content()
+    assert "survey estimates" in caution and "not official" in caution and "preliminary" in caution
+    assert page.locator(".welcome-links button").count() == 3
+    page.locator(".welcome-links [data-open=example]").click()
+    turn = page.locator(".turn").last
+    turn.locator(".chart svg").first.wait_for(timeout=10000)
+    assert turn.locator(".example-tag").count() == 1 and turn.locator(".grounding.ok").count() == 1
+    assert not page.problems and not page.outside
+
+
+def test_feedback_on_an_answer_and_the_usage_line(page):
+    assert page.locator("#usage").text_content() == "Questions today: 0 of 50"
+    turn = ask(page, "merged")
+    turn.locator(".feedback .rate").nth(1).click()
+    turn.locator(".feedback textarea").fill("The flag is missing.")
+    turn.locator(".feedback .small").click()
+    page.locator(".feedback .muted").wait_for()
+    assert "saved" in turn.locator(".feedback").text_content()
+    assert re.match(r"Questions today: [1-9]\d* of \d+", page.locator("#usage").text_content())
+    assert not page.problems

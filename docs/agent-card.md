@@ -63,4 +63,4 @@ Researchers and analysts who work with these surveys (IFPRI team and partners), 
 - Text in the data (question labels, notes, issues) reaches the model as data. The tools are read-only, but a misleading label could mislead an answer; the injection attack cases test this.
 - The tables no longer let a hidden cell be worked out from the national value and the other cells of the same indicator and round (tested on the invented survey). Whether the model can be led to try is tested by the attack cases, not yet with the real model.
 - No second factor and no password reset by email (the administrator resets it); no HTTPS included.
-- The browser keeps the conversation, which can quote regional values.
+- The web app keeps each account's chats, which can quote regional values, in its state folder on the computer that runs it (README, SECURITY.md).

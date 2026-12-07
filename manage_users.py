@@ -5,7 +5,7 @@
     python manage_users.py reset-password someone@cgiar.org                     a new temporary password; every session ends
     python manage_users.py disable someone@cgiar.org                            no more sign-in; every session ends
     python manage_users.py enable someone@cgiar.org
-    python manage_users.py remove someone@cgiar.org                             the account
+    python manage_users.py remove someone@cgiar.org                             the account and its chats
     python manage_users.py audit [--last 50]                                    the security log: sign-ins, failures, changes
     python manage_users.py first-admin                                          create the first account if there is none (run_web.bat)
 
@@ -91,7 +91,7 @@ def main(argv: list[str]) -> int:
             acc.set_active(args.email, args.cmd == "enable")
             print(f"{args.email} {args.cmd}d.")
         elif args.cmd == "remove":
-            if input(f"Remove {args.email}? Type yes: ").strip().lower() != "yes":
+            if input(f"Remove {args.email} and all their chats? Type yes: ").strip().lower() != "yes":
                 print("Nothing removed.")
                 return 1
             acc.remove_user(args.email)

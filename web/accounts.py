@@ -1,10 +1,10 @@
-"""Accounts of the web app: users, sessions, daily counts and the security log, in one SQLite file.
+"""Accounts of the web app: users, sessions, chats, daily counts and the security log, in one SQLite file.
 
 The administrator creates every account (manage_users.py); nobody signs up. A new account gets a temporary password,
 to change at the first sign-in. Passwords are hashed with scrypt. A session is a random token that the server keeps
 hashed, so a copy of the file opens no session, and the server can end it (sign-out, disabled account, new password).
 After repeated failures an account is locked for some minutes. The file lives in the state folder, outside the
-repository (default_state).
+repository (default_state): the chats quote regional figures.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import uuid
 from datetime import date
 from pathlib import Path
 
@@ -25,8 +26,9 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def default_state() -> Path:
-    """Where the accounts and the log live: ENSA_AGENT_STATE, else on Windows the local application data (out of
-    OneDrive, which can corrupt a database it syncs), else local/ (not versioned)."""
+    """Where the accounts, chats, feedback and log live: ENSA_AGENT_STATE, else on Windows the local application data
+    (out of OneDrive, which can corrupt a database it syncs, and the chats quote regional figures), else local/ (not
+    versioned)."""
     if os.environ.get("ENSA_AGENT_STATE"):
         return Path(os.environ["ENSA_AGENT_STATE"])
     if os.environ.get("LOCALAPPDATA"):
@@ -47,8 +49,12 @@ CREATE TABLE IF NOT EXISTS users (
   failed INTEGER NOT NULL DEFAULT 0, locked_until REAL NOT NULL DEFAULT 0, created_at REAL NOT NULL, last_login REAL);
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created REAL NOT NULL, expires REAL NOT NULL, ip TEXT);
+CREATE TABLE IF NOT EXISTS chats (
+  id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, title TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
+  turns TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS usage (user_id INTEGER NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (user_id, day));
 CREATE TABLE IF NOT EXISTS audit (at REAL NOT NULL, user_id INTEGER, email TEXT, event TEXT NOT NULL, detail TEXT, ip TEXT);
+CREATE INDEX IF NOT EXISTS chats_by_user ON chats (user_id, updated);
 """
 
 
@@ -186,7 +192,7 @@ class Accounts:
 
     def remove_user(self, email: str) -> None:
         u = self._need(email)
-        for table in ("sessions", "usage"):
+        for table in ("sessions", "chats", "usage"):
             self._run(f"DELETE FROM {table} WHERE user_id = ?", (u["id"],))  # noqa: S608 (fixed table names)
         self._run("DELETE FROM users WHERE id = ?", (u["id"],))
         self.log("account_removed", email=u["email"])
@@ -269,3 +275,57 @@ class Accounts:
             self._run("INSERT INTO usage VALUES (?, ?, 1) ON CONFLICT (user_id, day) DO UPDATE SET count = count + 1",
                       (user["id"], date.today().isoformat()))
             return None
+
+    # ---- Chats, each visible to its owner only ----------------------------------------------------------------
+
+    def chats(self, user: dict) -> list[dict]:
+        return self._all("SELECT id, title, updated FROM chats WHERE user_id = ? ORDER BY updated DESC", (user["id"],))
+
+    def chat(self, user: dict, chat_id: str) -> dict | None:
+        c = self._one("SELECT * FROM chats WHERE id = ? AND user_id = ?", (chat_id or "", user["id"]))
+        if c:
+            c["turns"] = json.loads(c["turns"])
+        return c
+
+    def add_turn(self, user: dict, chat_id: str | None, turn: dict) -> str:
+        """Append a turn to the person's chat, or start a chat. Returns the chat id."""
+        now = time.time()
+        with self.lock:
+            c = self.chat(user, chat_id) if chat_id else None
+            if c is None:
+                chat_id = uuid.uuid4().hex
+                title = ("Example: " if turn.get("example") else "") + turn["question"][:60]
+                self._run("INSERT INTO chats VALUES (?, ?, ?, ?, ?, ?)", (chat_id, user["id"], title, now, now, json.dumps([turn], default=str)))
+                keep = self.lim["max_chats_per_user"]
+                self._run("DELETE FROM chats WHERE user_id = ? AND id NOT IN "
+                          "(SELECT id FROM chats WHERE user_id = ? ORDER BY updated DESC LIMIT ?)", (user["id"], user["id"], keep))
+            else:
+                turns = c["turns"] + [turn]
+                self._run("UPDATE chats SET turns = ?, updated = ? WHERE id = ?", (json.dumps(turns, default=str), now, chat_id))
+        return chat_id
+
+    def set_feedback(self, user: dict, chat_id: str, index: int, rating: str) -> dict:
+        """Mark a turn with the person's opinion; returns the turn."""
+        with self.lock:
+            c = self.chat(user, chat_id)
+            if c is None or not 0 <= index < len(c["turns"]):
+                raise AccountError("No such answer.")
+            c["turns"][index]["feedback"] = rating
+            self._run("UPDATE chats SET turns = ? WHERE id = ?", (json.dumps(c["turns"], default=str), chat_id))
+            return c["turns"][index]
+
+    def delete_chat(self, user: dict, chat_id: str) -> bool:
+        return self._run("DELETE FROM chats WHERE id = ? AND user_id = ?", (chat_id, user["id"])) > 0
+
+    def history(self, user: dict, chat_id: str | None) -> list[dict]:
+        """The earlier questions and answers of the chat, as the model sees them, within the limits. Errors and the
+        fixed example are not the model's answers: they are left out."""
+        c = self.chat(user, chat_id) if chat_id else None
+        if not c:
+            return []
+        n, chars = self.lim["max_history_turns"], self.lim["max_history_chars"]
+        turns = [t for t in c["turns"] if not t.get("error") and not t.get("example") and t.get("text")]
+        out = []
+        for t in turns[-n:]:
+            out += [{"role": "user", "content": t["question"][:chars]}, {"role": "assistant", "content": t["text"][:chars]}]
+        return out

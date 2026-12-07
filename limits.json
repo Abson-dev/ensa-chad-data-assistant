@@ -16,6 +16,8 @@
   "login_failures_before_lock": 5,
   "lock_minutes": 15,
   "password_min_chars": 10,
+  "max_chats_per_user": 200,
+  "feedback_comment_chars": 1000,
   "small_cells": {
     "status": "provisional: a default chosen for now, open to review by the data owners",
     "min_households": 30,

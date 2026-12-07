@@ -141,3 +141,22 @@ button.link:hover { color: var(--navy); }
 #info-body .table-wrap table.md { margin: 0; }
 .back { display: block; max-width: 860px; margin: 0 auto; }
 @media (max-width: 760px) { .info { padding: 1rem; } }
+
+/* Home: the caution and the links to the example and the information pages */
+.caution { max-width: 700px; margin: 0 0 1rem; padding: .6rem .9rem; background: var(--amber-pale); color: var(--amber); border-radius: 8px; font-size: .86rem; line-height: 1.45; }
+.welcome-links { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem 1.2rem; margin: 0 0 1.4rem; }
+.usage { margin: 0; color: var(--navy-text); font-size: .74rem; }
+
+/* Feedback on an answer */
+.feedback { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .6rem; font-size: .82rem; color: var(--ink-2); }
+.feedback .rate { padding: .2rem .55rem; background: var(--surface); border: 1px solid var(--grid); border-radius: 6px; }
+.feedback .rate.on, .feedback .rate:hover { border-color: var(--teal); background: var(--teal-pale); }
+.feedback textarea { flex: 1 1 100%; padding: .4rem .6rem; border: 1px solid var(--grid); border-radius: 6px; resize: vertical; }
+.feedback .small { padding: .25rem .8rem; background: var(--teal); color: #fff; border: 0; border-radius: 6px; font-weight: 650; }
+
+/* Deleting a chat */
+.history li { display: flex; align-items: center; gap: .2rem; }
+.history li > button:first-child { flex: 1; min-width: 0; }
+.history .delete { flex: 0 0 auto; width: 1.6rem; padding: .2rem 0; text-align: center; opacity: 0; }
+.history li:hover .delete, .history .delete:focus-visible { opacity: 1; }
+@media (max-width: 760px) { .usage { display: none; } }
