@@ -14,11 +14,29 @@
 <body>
   <form id="lock" class="lock" hidden>
     <h1>ENSA data assistant</h1>
-    <p>Preliminary estimates. Restricted access.</p>
+    <p>Preliminary estimates. Restricted access: accounts are created by the administrator.</p>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username" required>
     <label for="password">Password</label>
     <input id="password" type="password" autocomplete="current-password" required>
-    <button type="submit">Unlock</button>
+    <button type="submit">Sign in</button>
     <p id="lock-error" class="error" role="alert"></p>
+    <p class="lock-note">No account, or password forgotten? Ask the administrator.</p>
+  </form>
+
+  <form id="change" class="lock" hidden>
+    <h1>Choose your password</h1>
+    <p id="change-why">Your password is temporary: choose your own to continue.</p>
+    <label for="pw-current">Current password</label>
+    <input id="pw-current" type="password" autocomplete="current-password" required>
+    <label for="pw-new">New password</label>
+    <input id="pw-new" type="password" autocomplete="new-password" required>
+    <label for="pw-again">New password again</label>
+    <input id="pw-again" type="password" autocomplete="new-password" required>
+    <p id="pw-rule" class="lock-note"></p>
+    <button type="submit">Save the password</button>
+    <button id="change-cancel" type="button" class="link" hidden>Cancel</button>
+    <p id="change-error" class="error" role="alert"></p>
   </form>
 
   <div id="app" class="app" hidden>
@@ -28,6 +46,11 @@
       <div class="counter"><div><strong>Tool calls</strong><span id="tool-note">None in this chat</span></div><b id="tool-count">0</b></div>
       <h2 class="side-title">History</h2>
       <ul id="history" class="history"></ul>
+      <div class="account">
+        <span id="who" class="who"></span>
+        <button id="change-open" type="button">Change password</button>
+        <button id="sign-out" type="button">Sign out</button>
+      </div>
       <p class="side-foot">Aggregates and metadata only: no household records are sent. Figures are preliminary, not official ENSA results. AI can make mistakes: check the sources under each answer.</p>
     </aside>
 

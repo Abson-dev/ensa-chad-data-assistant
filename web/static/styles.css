@@ -112,3 +112,14 @@ table.data tbody tr:nth-child(even) td { background: #F8FAFB; }
   .thread, .ask { padding-inline: 1rem; }
   .q { max-width: 92%; }
 }
+
+/* Accounts: sign-in note, the password form and the account box */
+.lock-note { margin: 0; color: var(--muted); font-size: .78rem; }
+button.link { padding: 0; background: none; border: 0; color: var(--teal-dark); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+button.link:hover { color: var(--navy); }
+.lock button.link { background: none; color: var(--teal-dark); padding: 0; }
+.account { display: flex; flex-wrap: wrap; gap: .2rem .8rem; align-items: center; border-top: 1px solid var(--navy-2); padding-top: .6rem; }
+.account .who { flex: 1 1 100%; color: #fff; font-size: .78rem; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account button { padding: 0; background: none; border: 0; color: var(--navy-text); font-size: .76rem; text-decoration: underline; text-underline-offset: 2px; }
+.account button:hover { color: #fff; }
+@media (max-width: 760px) { .account .who { display: none; } }

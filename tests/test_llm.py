@@ -251,6 +251,7 @@ def test_real_tables_refuse_the_agent_when_the_provider_is_not_allowed(tmp_path,
 
 def test_the_web_app_refuses_to_start_with_a_provider_the_agreement_does_not_allow(tmp_path, monkeypatch):
     import app as webapp
+    from webutil import store
 
     path = tmp_path / "agreement.local.json"
     path.write_text(json.dumps(agreement_with(tmp_path, allowed_model_providers=["local"])), encoding="utf-8")
@@ -259,8 +260,9 @@ def test_the_web_app_refuses_to_start_with_a_provider_the_agreement_does_not_all
     data.mkdir()
     (data / "build_info.json").write_text(json.dumps({"synthetic": False}), encoding="utf-8")
     monkeypatch.setattr(tools, "DATA", data)
+    accounts = store(tmp_path / "state")
     with pytest.raises(SystemExit, match="anthropic is not in"):
-        webapp.check_startup("127.0.0.1", "", True)
+        webapp.check_startup(accounts)
     for k, v in LOCAL.items():
         monkeypatch.setenv(k, v)
-    webapp.check_startup("127.0.0.1", "", True)
+    webapp.check_startup(accounts)
