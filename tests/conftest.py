@@ -17,6 +17,10 @@ for p in (REPO, REPO / "web", REPO / "tests", REPO / "demo", REPO / "evals"):
     sys.path.insert(0, str(p))
 
 REAL = os.environ.get("ENSA_TEST_REAL_DATA") == "1"
+# The web app's accounts and daily counts go to a temporary folder, not to the state folder of this computer.
+_state = Path(tempfile.mkdtemp(prefix="ensa_state_"))
+atexit.register(shutil.rmtree, _state, ignore_errors=True)
+os.environ["ENSA_AGENT_STATE"] = str(_state)
 if not REAL:
     # Before any test imports ensa_agent.tools, which reads the data folder when it is imported.
     import make_demo_data

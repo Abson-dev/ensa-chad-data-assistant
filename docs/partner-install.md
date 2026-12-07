@@ -12,9 +12,10 @@ What a partner needs to run the ENSA data assistant entirely on its own computer
 | Agent tables | `data/` on the same computer | Aggregates and metadata, cells under 30 households suppressed |
 | Agreement record | `agreement.local.json` on the same computer | The data-sharing agreement, and the providers and hosts it allows |
 | Agent, web app | The same computer, or a server on the partner's network | Code from this repository |
+| State folder (accounts, chats, feedback, security log) | The computer that runs the web app | `ENSA_AGENT_STATE`, out of synced folders |
 | Model server | The same computer (`localhost`) or a server on the partner's network | The local model; receives the questions, the instructions and the tool results |
 
-With a local provider, the tool results (regional aggregates) go only to the model server. Chat history stays in each user's browser.
+With a local provider, the tool results (regional aggregates) go only to the model server. The chats are kept per account in the web app's state folder.
 
 ## Hardware
 
@@ -40,7 +41,7 @@ The agent and the web app themselves need little: Python 3.11, about 2 GB of mem
 ## Network
 
 - No connection to an outside model service is needed. The `anthropic` Python package stays installed because the tools use its definitions, but it makes no call with a local provider.
-- The web app listens on this computer only by default. To serve it on the network, set `APP_PASSWORD`, `HOST` and put HTTPS in front of it (SECURITY.md).
+- The web app listens on this computer only by default, and everyone signs in with an account created by the administrator (`manage_users.py`, README). To serve it on the network, put HTTPS in front of it and set `HOST` and `ENSA_AGENT_SECURE_COOKIE=true` (SECURITY.md).
 - If the model server is on another machine, keep it on the internal network and list its host name in the agreement record (below).
 
 ## Configuration

@@ -1,17 +1,14 @@
 // Browser client. Text from the model and the data goes through textContent only: nothing it says runs as HTML.
 (function () {
   const $ = (id) => document.getElementById(id);
-  const KEY = "ensa-agent-chats";
   const EXAMPLES = [
     ["Trace a variable", "How was the sex of the household head merged across the rounds? Is any value wrong?"],
     ["Check the merge", "What does the independent Stata check say about the merge, domain by domain?"],
     ["Compare seasons", "How has poor or borderline food consumption changed, comparing October with October?"],
     ["Compare regions", "Quelles régions ont les taux les plus élevés de consommation pauvre ou limite en octobre 2025 ?"],
   ];
-  let chats = load(), current = null, running = false;
-
-  function load() { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(chats.slice(0, 30))); } catch (e) { /* the chat still works without saved history */ } }
+  // chats: the account's chat list from the server; current: the open chat {id, title, turns}.
+  let chats = [], current = null, running = false, limits = {};
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 
   // Small safe renderer: headings, lists, tables, bold and inline code, built as DOM nodes.
@@ -164,6 +161,7 @@
     const d = p.data, a = p.assistant || {};
     parts.push(`Data: ${d.mode}, built ${day(d.built_at)} from the pipeline run of ${day(d.pipeline_run)}, Stata check ${day(d.stata_checked_at)}, fingerprint ${d.fingerprint}`);
     parts.push(`Assistant: ${a.version}, commit ${a.commit}`);
+    if (p.model) parts.push(`Model: ${p.model}`);
     const e = el("p", "provenance", "Provenance. " + parts.join(". ") + ".");
     e.title = "Where these figures come from: the tool calls, the rounds, the build of the tables and the version of the assistant.";
     return e;
@@ -180,9 +178,45 @@
     return box;
   }
 
-  function renderTurn(entry) {
+  // An opinion on the answer: kept with the account on the server, to find weak answers and new eval questions.
+  function feedbackBox(entry, index) {
+    const box = el("div", "feedback");
+    if (entry.feedback) { box.append(el("span", "muted", "Thank you: your opinion was saved.")); return box; }
+    if (!current || !current.id) return box;
+    box.append(el("span", "", "Was this answer useful?"));
+    const comment = el("textarea");
+    comment.rows = 2; comment.maxLength = limits.feedback_comment_chars || 1000; comment.hidden = true;
+    comment.placeholder = "Optional: what is wrong or missing?";
+    comment.setAttribute("aria-label", "Comment on the answer");
+    const send = el("button", "small", "Send");
+    send.type = "button"; send.hidden = true;
+    let rating = null;
+    const choose = (r, b) => {
+      rating = r;
+      box.querySelectorAll(".rate").forEach((x) => x.classList.toggle("on", x === b));
+      comment.hidden = false; send.hidden = false; comment.focus();
+    };
+    [["up", "\u{1F44D} Yes"], ["down", "\u{1F44E} No"]].forEach(([r, label]) => {
+      const b = el("button", "rate", label);
+      b.type = "button"; b.setAttribute("aria-label", r === "up" ? "Useful" : "Not useful");
+      b.onclick = () => choose(r, b);
+      box.append(b);
+    });
+    send.onclick = async () => {
+      send.disabled = true;
+      const body = { chat_id: current.id, turn: index, rating, comment: comment.value.trim() };
+      const res = await fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+      if (res && res.ok) { entry.feedback = rating; box.replaceWith(feedbackBox(entry, index)); }
+      else { send.disabled = false; box.append(el("span", "error", " Not saved, try again.")); }
+    };
+    box.append(comment, send);
+    return box;
+  }
+
+  function renderTurn(entry, index) {
     const turn = el("article", "turn");
     turn.append(el("div", "q", entry.question));
+    if (entry.example) turn.append(el("p", "example-tag", "Example · written by the server from the tables, no model"));
     const a = el("div", "a");
     if (entry.error) a.append(el("p", "error", entry.error));
     else {
@@ -217,6 +251,7 @@
       const prov = provenance(entry.provenance);
       if (prov) a.append(prov);
       a.append(sources(entry));
+      a.append(feedbackBox(entry, index));
     }
     turn.append(a);
     return turn;
@@ -226,41 +261,70 @@
     const ul = $("history");
     ul.textContent = "";
     chats.forEach((c) => {
-      const li = el("li"), b = el("button", c === current ? "active" : "", c.title);
+      const li = el("li"), b = el("button", current && c.id === current.id ? "active" : "", c.title);
       b.type = "button";
-      b.onclick = () => { if (!running) { current = c; paintAll(); } };
-      li.append(b); ul.append(li);
+      b.onclick = () => openChat(c.id);
+      const del = el("button", "delete", "\u00D7");
+      del.type = "button"; del.title = "Delete this chat"; del.setAttribute("aria-label", `Delete the chat ${c.title}`);
+      del.onclick = () => deleteChat(c);
+      li.append(b, del); ul.append(li);
     });
     const n = current ? current.turns.reduce((s, t) => s + (t.tool_calls || []).length, 0) : 0;
     $("tool-count").textContent = n;
     $("tool-note").textContent = n ? "In this chat" : "None in this chat";
   }
   function paintAll() {
+    $("info").hidden = true;
+    $("thread").hidden = false;
     const thread = $("thread");
     thread.textContent = "";
     $("welcome").hidden = !!(current && current.turns.length);
-    if (current) current.turns.forEach((t) => thread.append(renderTurn(t)));
+    if (current) current.turns.forEach((t, i) => thread.append(renderTurn(t, i)));
     paintSidebar();
     thread.lastElementChild && thread.lastElementChild.scrollIntoView({ block: "start" });
   }
 
+  // The chats are kept with the account on the server; the browser keeps nothing.
+  async function api(path, options) {
+    const res = await fetch(path, options);
+    if (res.status === 401) { boot(); throw new Error("Your session has ended: sign in again."); }
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.detail || `The server answered ${res.status}.`);
+    return j;
+  }
+  async function loadChats() { chats = await api("/api/chats").catch(() => []); paintSidebar(); }
+  async function openChat(id) {
+    if (running) return;
+    try { current = await api(`/api/chats/${encodeURIComponent(id)}`); } catch (e) { current = null; }
+    paintAll();
+  }
+  async function deleteChat(c) {
+    if (running || !window.confirm(`Delete the chat "${c.title}"?`)) return;
+    await api(`/api/chats/${encodeURIComponent(c.id)}`, { method: "DELETE" }).catch(() => null);
+    if (current && current.id === c.id) current = null;
+    await loadChats();
+    paintAll();
+  }
+
   async function ask(question) {
     if (running) return;
-    if (!current) { current = { title: question.slice(0, 60), turns: [] }; chats.unshift(current); }
+    if (!current) current = { id: null, title: question.slice(0, 60), turns: [] };
     running = true;
     $("send").disabled = true;
-    $("welcome").hidden = true;
-    const history = current.turns.flatMap((t) => (t.error ? [] : [{ role: "user", content: t.question }, { role: "assistant", content: t.text || "(no text)" }]));
+    $("welcome").hidden = true; $("info").hidden = true; $("thread").hidden = false;
     const live = el("article", "turn");
     live.append(el("div", "q", question));
     const steps = el("ol", "steps");
-    const wait = el("p", "working", "Working…");
+    const wait = el("p", "working", "Working\u2026");
     live.append(wait, steps);
     $("thread").append(live);
     live.scrollIntoView({ block: "start" });
     const entry = { question, tool_calls: [] };
+    let answered = false;
     try {
-      const res = await fetch("/api/chat/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, history }) });
+      // The server takes the history from its own copy of the chat.
+      const res = await fetch("/api/chat/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, chat_id: current.id }) });
+      if (res.status === 401) { boot(); throw new Error("Your session has ended: sign in again."); }
       if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.detail || `The server answered ${res.status}.`); }
       const reader = res.body.getReader(), dec = new TextDecoder();
       let buf = "";
@@ -274,35 +338,123 @@
           if (!line.startsWith("data: ")) continue;
           const ev = JSON.parse(line.slice(6));
           if (ev.type === "tool") { steps.append(el("li", "", `${ev.tool} ${Object.values(ev.args || {}).join(" · ")}`)); $("tool-count").textContent = Number($("tool-count").textContent) + 1; }
-          if (ev.type === "answer") Object.assign(entry, { text: ev.text, published: ev.published, tool_calls: ev.tool_calls,
-            grounding: ev.grounding, caveats: ev.caveats, provenance: ev.provenance });
-          if (ev.type === "error") entry.error = ev.message;
+          if (ev.type === "answer") { const { type, chat_id, ...turn } = ev; Object.assign(entry, turn); current.id = chat_id; answered = true; }
+          if (ev.type === "error") { entry.error = ev.message; current.id = ev.chat_id; }
         }
       }
-      if (!entry.text && !entry.error) entry.error = "The connection closed before an answer arrived.";
+      if (!answered && !entry.error) entry.error = "The connection closed before an answer arrived.";
     } catch (e) {
       entry.error = e.message;
     }
     current.turns.push(entry);
-    save();
+    refreshUsage();
     running = false;
     $("send").disabled = false;
     live.remove();
-    $("thread").append(renderTurn(entry));
-    paintSidebar();
+    $("thread").append(renderTurn(entry, current.turns.length - 1));
+    await loadChats();
     $("thread").lastElementChild.scrollIntoView({ block: "start" });
   }
 
+  function showUsage(u) {
+    if (!u) return;
+    const left = Math.max(0, u.per_day - u.today);
+    $("usage").textContent = `Questions today: ${u.today} of ${u.per_day}` + (left ? "" : " · limit reached, the example still works");
+  }
+  function refreshUsage() { fetch("/api/status").then((r) => r.json()).then((s) => showUsage(s.usage)).catch(() => {}); }
+
+  // The fixed example: a new chat holding one answer written by the server, at no cost.
+  async function showExample() {
+    if (running) return;
+    running = true;
+    try {
+      const j = await api("/api/example", { method: "POST" });
+      current = { id: j.chat_id, title: "Example", turns: [j.turn] };
+      await loadChats();
+    } catch (e) {
+      current = { id: null, title: "Example", turns: [{ question: "Example", error: e.message, tool_calls: [] }] };
+    }
+    running = false;
+    paintAll();
+  }
+
+  // "How it works" and "Rounds and data", filled from /api/about.
+  async function showInfo(kind) {
+    const body = $("info-body");
+    body.textContent = "";
+    $("welcome").hidden = true; $("thread").hidden = true; $("info").hidden = false;
+    const about = await api("/api/about").catch(() => ({}));
+    const data = about.data || {}, lim = about.limits || {}, cells = lim.small_cells || {};
+    if (kind === "how") {
+      body.append($("how-it-works").content.cloneNode(true));
+      body.querySelectorAll("[data-fill]").forEach((n) => {
+        const k = n.dataset.fill, v = [data[k], lim[k], cells[k]].find((x) => x !== undefined && x !== null);
+        if (v !== undefined) n.textContent = String(v);
+      });
+      return;
+    }
+    body.append(el("h2", "", "Rounds and data"));
+    body.append(el("p", "", data.built_at
+      ? `${data.rounds} rounds, ${Number(data.households).toLocaleString("en-US")} households, ${data.indicators} indicators. Tables built ${day(data.built_at)} from the pipeline run of ${day(data.pipeline_run)}; Stata check of the merge ${day(data.stata_checked_at)}.`
+      : "The agent's tables are not built: run python build_agent_data.py."));
+    if (data.synthetic) body.append(el("p", "error", "SYNTHETIC DEMO DATA: every value is invented."));
+    const agent = about.agent || {};
+    body.append(el("p", "muted", `Assistant version ${agent.version || "unknown"}, commit ${agent.commit || "unknown"}. `
+      + `Fingerprint of the tables: ${data.fingerprint || "unknown"}. Each answer and each published table shows these, with the rounds it covers.`));
+    const rows = about.rounds || [];
+    if (rows.length) {
+      body.append(el("h3", "", "The rounds"));
+      const names = { round_id: "Id", round: "Round", season: "Season", generation: "Questionnaire", households: "Households", weighted: "Weighted", fieldwork_start: "Fieldwork from", fieldwork_end: "to" };
+      const cols = Object.keys(rows[0]);
+      const t = el("table", "md"), head = t.createTHead().insertRow();
+      cols.forEach((c) => head.append(el("th", "", names[c] || c)));
+      const tb = t.createTBody();
+      rows.forEach((r) => { const tr = tb.insertRow(); cols.forEach((c) => { tr.insertCell().textContent = fmt(r[c]); }); });
+      const wrap = el("div", "table-wrap");
+      wrap.append(t);
+      body.append(wrap);
+      body.append(el("p", "muted", "February rounds fall in the lean season, October rounds after the harvest: compare within a season. A new questionnaire generation can change how a variable was asked; the merge rules say how it was harmonised. Unweighted rounds have no usable sampling weight."));
+    }
+    if ((about.tables || []).length) {
+      body.append(el("h3", "", "The tables the assistant reads"));
+      const ul = el("ul");
+      about.tables.forEach((t) => { const li = el("li"); li.append(el("code", "", t.name), document.createTextNode(" " + t.holds + ".")); ul.append(li); });
+      body.append(ul);
+    }
+    body.append(el("h3", "", "The assistant's tools"));
+    const ul = el("ul");
+    (about.tools || []).forEach((t) => { const li = el("li"); li.append(el("code", "", t.name), document.createTextNode(" " + t.does)); ul.append(li); });
+    body.append(ul);
+  }
+
+  function open(kind) {
+    if (kind === "example") showExample(); else showInfo(kind);
+  }
+
+  function show(id) { ["lock", "change", "app"].forEach((x) => { $(x).hidden = x !== id; }); }
+
+  // The password form: required while the password is temporary, optional from the side bar.
+  function askNewPassword(required) {
+    show("change");
+    $("change-why").textContent = required ? "Your password is temporary: choose your own to continue." : "Change your password. Your other sessions will end.";
+    $("change-cancel").hidden = required;
+    $("pw-rule").textContent = `At least ${limits.password_min_chars || 10} characters, varied, without your email address.`;
+    ["pw-current", "pw-new", "pw-again"].forEach((x) => { $(x).value = ""; });
+    $("change-error").textContent = "";
+    $("pw-current").focus();
+  }
+
   function start(status) {
-    $("lock").hidden = true;
-    $("app").hidden = false;
+    show("app");
+    limits = status.limits || limits;
+    $("who").textContent = `${status.user.name} · ${status.user.email}`;
     const banner = $("banner");
     const notes = [];
     if (status.data && status.data.synthetic) notes.push("SYNTHETIC DEMO DATA: every value is invented.");
     if (!status.data) notes.push("The agent's tables are not built: run python build_agent_data.py.");
-    if (!status.has_api_key) notes.push("No ANTHROPIC_API_KEY is set: the assistant cannot answer yet.");
+    if (!status.has_api_key) notes.push("No ANTHROPIC_API_KEY is set: the assistant cannot answer yet, but the example works without it.");
     banner.textContent = notes.join(" "); banner.hidden = !notes.length;
-    if (status.data) $("kicker").textContent = `${status.data.rounds} rounds · ${Number(status.data.households).toLocaleString("en-US")} households · 2018–2025`;
+    if (status.data) $("kicker").textContent = `${status.data.rounds} rounds · ${Number(status.data.households).toLocaleString("en-US")} households · 2018 to 2025`;
     const box = $("examples");
     box.textContent = "";
     EXAMPLES.forEach(([title, q], i) => {
@@ -312,22 +464,50 @@
       b.onclick = () => { $("question").value = q; ask(q); $("question").value = ""; };
       box.append(b);
     });
+    showUsage(status.usage);
+    current = null;
     paintAll();
+    loadChats();
   }
 
+  document.querySelectorAll("[data-open]").forEach((b) => { b.onclick = () => open(b.dataset.open); });
+  $("info-back").onclick = () => paintAll();
   $("ask").addEventListener("submit", (e) => { e.preventDefault(); const q = $("question").value.trim(); if (q) { $("question").value = ""; ask(q); } });
   $("question").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("ask").requestSubmit(); } });
   $("new-chat").onclick = () => { if (!running) { current = null; paintAll(); $("question").focus(); } };
   $("lock").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const res = await fetch("/api/unlock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: $("password").value }) });
-    if (res.ok) { $("password").value = ""; boot(); }
-    else { const j = await res.json().catch(() => ({})); $("lock-error").textContent = j.detail || "Could not unlock."; }
+    const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: $("email").value, password: $("password").value }) });
+    $("password").value = "";
+    if (res.ok) { $("lock-error").textContent = ""; boot(); }
+    else { const j = await res.json().catch(() => ({})); $("lock-error").textContent = j.detail || "Could not sign in."; }
   });
+  $("change").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if ($("pw-new").value !== $("pw-again").value) { $("change-error").textContent = "The two new passwords differ."; return; }
+    const res = await fetch("/api/password", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ current: $("pw-current").value, new: $("pw-new").value }) });
+    const j = await res.json().catch(() => ({}));
+    if (res.ok) { ["pw-current", "pw-new", "pw-again"].forEach((x) => { $(x).value = ""; }); boot(); }
+    else $("change-error").textContent = j.detail || "Could not change the password.";
+  });
+  $("change-open").onclick = () => askNewPassword(false);
+  $("change-cancel").onclick = () => show("app");
+  $("sign-out").onclick = async () => {
+    await fetch("/api/logout", { method: "POST" }).catch(() => null);
+    chats = []; current = null;
+    $("thread").textContent = "";
+    boot();
+  };
 
   async function boot() {
-    const status = await fetch("/api/status").then((r) => r.json());
-    if (status.locked) { $("app").hidden = true; $("lock").hidden = false; $("password").focus(); } else start(status);
+    const status = await fetch("/api/status").then((r) => r.json()).catch(() => ({ locked: true }));
+    if (status.locked) { show("lock"); $("email").focus(); }
+    else if (status.user.must_change) askNewPassword(true);
+    else start(status);
   }
+  // Chats saved in the browser by earlier versions: they now live with the account on the server.
+  try { localStorage.removeItem("ensa-agent-chats"); } catch (e) { /* nothing to remove */ }
   boot();
 })();

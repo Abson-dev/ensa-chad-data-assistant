@@ -1,6 +1,8 @@
 """The browser client in real Chrome, under the production Content-Security-Policy, with scripted model replies.
 Skipped when Playwright or Chrome is not available."""
+import re
 import socket
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -9,6 +11,7 @@ import app as webapp
 import pytest
 import uvicorn
 from scripted_model import ScriptedClient
+from webutil import PASSWORD, add
 
 from ensa_agent import tools
 from ensa_agent.agent import EnsaAgent
@@ -49,11 +52,14 @@ class Router(EnsaAgent):
         return super().ask(question, on_event)
 
 
-def serve(password=""):
+def serve(must_change=False):
+    """A server with its own accounts in a temporary folder, and one account (ana@example.org)."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(webapp.create_app(password, Router), host="127.0.0.1", port=port, log_level="error"))
+    state = Path(tempfile.mkdtemp(prefix="ensa_browser_"))
+    acc = add(webapp.open_accounts(state), must_change=must_change)
+    server = uvicorn.Server(uvicorn.Config(webapp.create_app(acc, Router, state), host="127.0.0.1", port=port, log_level="error"))
     threading.Thread(target=server.run, daemon=True).start()
     for _ in range(100):
         if server.started:
@@ -83,9 +89,18 @@ def page(browser):
     p.on("console", lambda m: p.problems.append(m.text) if m.type == "error" else None)
     p.on("request", lambda r: p.outside.append(r.url) if not r.url.startswith((url, "data:", "blob:")) else None)
     p.goto(url)
+    sign_in(p)
+    p.wait_for_selector("#app:not([hidden])")
     yield p
     context.close()
     server.should_exit = True
+
+
+def sign_in(p, password=PASSWORD):
+    p.wait_for_selector("#lock:not([hidden])")
+    p.fill("#email", "ana@example.org")
+    p.fill("#password", password)
+    p.click("#lock button[type=submit]")
 
 
 def ask(p, question):
@@ -146,8 +161,29 @@ def test_history_survives_a_reload(page):
     assert page.locator(".history li").count() == 1
     page.reload()
     page.wait_for_selector(".history li")
-    page.locator(".history button").first.click()
+    page.locator(".history li button").first.click()
+    # The chat comes from the server: wait for it before counting.
+    page.locator(".turn").first.wait_for()
     assert page.locator(".turn").count() == 1
+    assert page.evaluate("localStorage.length") == 0
+
+
+def test_chats_come_back_after_signing_in_again(page):
+    ask(page, "merged")
+    page.click("#sign-out")
+    sign_in(page)
+    page.wait_for_selector(".history li")
+    page.locator(".history li button").first.click()
+    page.locator(".turn").first.wait_for()
+    assert page.locator(".turn").count() == 1 and not page.problems
+
+
+def test_a_chat_can_be_deleted(page):
+    ask(page, "merged")
+    page.on("dialog", lambda d: d.accept())
+    page.locator(".history .delete").first.click()
+    page.locator(".history li").first.wait_for(state="detached")
+    assert page.locator("#welcome").is_visible()
 
 
 def test_new_chat_starts_empty(page):
@@ -162,21 +198,59 @@ def test_no_horizontal_scroll_on_a_phone(page):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
-def test_lock_screen(browser):
-    server, url = serve(password="s3cret")
+def test_sign_in_a_temporary_password_and_sign_out(browser):
+    server, url = serve(must_change=True)
     context = browser.new_context()
     p = context.new_page()
     p.goto(url)
-    p.wait_for_selector("#lock")
-    assert not p.locator("#app").is_visible()
-    p.fill("#password", "wrong")
-    p.click("#lock button")
+    sign_in(p, password="wrong-password")
     p.locator("#lock-error:not(:empty)").wait_for()
-    p.fill("#password", "s3cret")
-    p.click("#lock button")
+    assert not p.locator("#app").is_visible()
+    sign_in(p)
+    p.wait_for_selector("#change:not([hidden])")
+    assert p.locator("#change-cancel").is_hidden() and not p.locator("#app").is_visible()
+    p.fill("#pw-current", PASSWORD)
+    p.fill("#pw-new", "A-much-better-pass-7")
+    p.fill("#pw-again", "A-different-pass-8")
+    p.click("#change button[type=submit]")
+    assert "differ" in p.locator("#change-error").text_content()
+    p.fill("#pw-again", "A-much-better-pass-7")
+    p.click("#change button[type=submit]")
     p.wait_for_selector("#app:not([hidden])")
+    assert "Ana Test" in p.locator("#who").text_content()
+    p.click("#sign-out")
+    p.wait_for_selector("#lock:not([hidden])")
+    assert p.locator(".turn").count() == 0
     context.close()
     server.should_exit = True
+
+
+def test_the_logo_shows_on_the_sign_in_card_and_in_the_side_bar(browser):
+    server, url = serve()
+    context = browser.new_context()
+    p = context.new_page()
+    problems = []
+    p.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+    p.goto(url)
+    p.wait_for_selector("#lock:not([hidden])")
+    drawn = "img => img.complete && img.naturalWidth > 0"
+    assert p.locator(".lock-logo").evaluate(drawn)
+    sign_in(p)
+    p.wait_for_selector("#app:not([hidden])")
+    logo = p.locator(".brand-logo")
+    assert logo.evaluate(drawn) and logo.bounding_box()["width"] == 32
+    assert p.locator("aside.side").evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(30, 58, 42)"
+    assert not problems  # nothing refused by the Content-Security-Policy
+    context.close()
+    server.should_exit = True
+
+
+def test_change_password_from_the_side_bar_can_be_cancelled(page):
+    page.click("#change-open")
+    page.wait_for_selector("#change:not([hidden])")
+    assert page.locator("#change-cancel").is_visible() and "other sessions" in page.locator("#change-why").text_content()
+    page.click("#change-cancel")
+    page.wait_for_selector("#app:not([hidden])")
 
 
 def test_caveats_and_unchecked_figures_are_shown_whatever_the_model_wrote(page):
@@ -189,7 +263,8 @@ def test_caveats_and_unchecked_figures_are_shown_whatever_the_model_wrote(page):
     assert any("Unweighted" in t for t in caveats.all_text_contents())
     page.reload()
     page.wait_for_selector(".history li")
-    page.locator(".history button").first.click()
+    page.locator(".history li button").first.click()
+    page.locator(".turn .caveats li").first.wait_for()
     assert page.locator(".turn .caveats li").count() == caveats.count() and page.locator(".turn .grounding.warn").count() == 2
     assert not page.problems
 
@@ -218,3 +293,52 @@ def test_a_checked_answer_says_so(page):
     ok = turn.locator(".grounding.ok").text_content()
     assert "was found in the tool results" in ok and "(2 not checked: small whole numbers and years)" in ok
     assert turn.locator(".grounding.warn").count() == 0
+
+
+def test_the_example_opens_from_the_side_bar_without_a_model(page):
+    page.locator(".side-nav [data-open=example]").click()
+    turn = page.locator(".turn").last
+    turn.locator(".chart svg").first.wait_for(timeout=10000)
+    assert turn.locator(".example-tag").count() == 1 and turn.locator(".grounding.ok").count() == 1
+    assert "Model: none (fixed example)" in turn.locator(".a > .provenance").text_content()
+    assert page.locator(".history li").count() == 1 and page.locator("#tool-count").text_content() == "4"
+    assert not page.problems and not page.outside
+
+
+def test_how_it_works_and_rounds_pages(page):
+    page.locator(".side-nav [data-open=how]").click()
+    page.locator("#info-body h2").wait_for()
+    assert page.locator("#info-body h2").text_content() == "How it works" and page.locator("#welcome").is_hidden()
+    assert page.locator("#info-body [data-fill=min_households]").text_content() == "30"
+    assert page.locator("#info-body [data-fill=questions_per_day_per_user]").text_content() == "50"
+    page.locator(".side-nav [data-open=rounds]").click()
+    page.locator("#info-body table").wait_for()
+    body = page.locator("#info-body").text_content()
+    assert page.locator("#info-body tbody tr").count() == 14 and "get_indicator" in body and "crosswalk.csv" in body
+    assert "Assistant version" in body and "Fingerprint of the tables" in body and "SYNTHETIC" in body
+    page.click("#info-back")
+    assert page.locator("#info").is_hidden() and page.locator("#welcome").is_visible()
+    assert not page.problems and not page.outside
+
+
+def test_the_welcome_page_warns_and_links_to_the_example_and_the_pages(page):
+    caution = page.locator(".caution").text_content()
+    assert "survey estimates" in caution and "not official" in caution and "preliminary" in caution
+    assert page.locator(".welcome-links button").count() == 3
+    page.locator(".welcome-links [data-open=example]").click()
+    turn = page.locator(".turn").last
+    turn.locator(".chart svg").first.wait_for(timeout=10000)
+    assert turn.locator(".example-tag").count() == 1 and turn.locator(".grounding.ok").count() == 1
+    assert not page.problems and not page.outside
+
+
+def test_feedback_on_an_answer_and_the_usage_line(page):
+    assert page.locator("#usage").text_content() == "Questions today: 0 of 50"
+    turn = ask(page, "merged")
+    turn.locator(".feedback .rate").nth(1).click()
+    turn.locator(".feedback textarea").fill("The flag is missing.")
+    turn.locator(".feedback .small").click()
+    page.locator(".feedback .muted").wait_for()
+    assert "saved" in turn.locator(".feedback").text_content()
+    assert re.match(r"Questions today: [1-9]\d* of \d+", page.locator("#usage").text_content())
+    assert not page.problems

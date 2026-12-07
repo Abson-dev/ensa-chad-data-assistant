@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ENSA data assistant</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/vendor/vega/vega.min.js"></script>
   <script src="/static/vendor/vega/vega-interpreter.js"></script>
@@ -13,31 +13,71 @@
 </head>
 <body>
   <form id="lock" class="lock" hidden>
+    <img class="lock-logo" src="/static/logo.svg" alt="" width="56" height="56">
     <h1>ENSA data assistant</h1>
-    <p>Preliminary estimates. Restricted access.</p>
+    <p>Preliminary estimates. Restricted access: accounts are created by the administrator.</p>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username" required>
     <label for="password">Password</label>
     <input id="password" type="password" autocomplete="current-password" required>
-    <button type="submit">Unlock</button>
+    <button type="submit">Sign in</button>
     <p id="lock-error" class="error" role="alert"></p>
+    <p class="lock-note">No account, or password forgotten? Ask the administrator.</p>
+  </form>
+
+  <form id="change" class="lock" hidden>
+    <h1>Choose your password</h1>
+    <p id="change-why">Your password is temporary: choose your own to continue.</p>
+    <label for="pw-current">Current password</label>
+    <input id="pw-current" type="password" autocomplete="current-password" required>
+    <label for="pw-new">New password</label>
+    <input id="pw-new" type="password" autocomplete="new-password" required>
+    <label for="pw-again">New password again</label>
+    <input id="pw-again" type="password" autocomplete="new-password" required>
+    <p id="pw-rule" class="lock-note"></p>
+    <button type="submit">Save the password</button>
+    <button id="change-cancel" type="button" class="link" hidden>Cancel</button>
+    <p id="change-error" class="error" role="alert"></p>
   </form>
 
   <div id="app" class="app" hidden>
     <aside class="side">
-      <div class="brand"><span class="brand-title">ENSA Chad</span><span class="brand-sub">Data assistant</span></div>
+      <div class="brand"><img class="brand-logo" src="/static/logo.svg" alt="" width="32" height="32"><span class="brand-name"><span class="brand-title">ENSA Chad</span><span class="brand-sub">Data assistant</span></span></div>
       <button id="new-chat" class="new-chat" type="button">New chat <span aria-hidden="true">+</span></button>
       <div class="counter"><div><strong>Tool calls</strong><span id="tool-note">None in this chat</span></div><b id="tool-count">0</b></div>
       <h2 class="side-title">History</h2>
       <ul id="history" class="history"></ul>
+      <nav class="side-nav" aria-label="About the assistant">
+        <button type="button" data-open="example">See an example</button>
+        <button type="button" data-open="how">How it works</button>
+        <button type="button" data-open="rounds">Rounds and data</button>
+      </nav>
+      <p id="usage" class="usage"></p>
+      <div class="account">
+        <span id="who" class="who"></span>
+        <button id="change-open" type="button">Change password</button>
+        <button id="sign-out" type="button">Sign out</button>
+      </div>
       <p class="side-foot">Aggregates and metadata only: no household records are sent. Figures are preliminary, not official ENSA results. AI can make mistakes: check the sources under each answer.</p>
     </aside>
 
     <main class="main">
       <div id="banner" class="banner" role="status" hidden></div>
       <section id="welcome" class="welcome">
-        <p id="kicker" class="kicker">ENSA Chad, 2018–2025</p>
+        <p id="kicker" class="kicker">ENSA Chad food security surveys, 2018 to 2025</p>
         <h1>Ask how the data were merged, and what they show.</h1>
         <p class="lead">A sourced answer, a chart, and the table behind it. English or French.</p>
+        <p class="caution">The figures are survey estimates from the harmonised ENSA rounds: preliminary, not official ENSA or SISAAP results. Some rounds are unweighted, there is no confidence interval here, small groups are hidden, and the figures describe changes without explaining them. Compare a round with rounds of the same season, and check the sources under each answer.</p>
+        <p class="welcome-links">
+          <button type="button" class="link" data-open="example">See an example (no API key)</button>
+          <button type="button" class="link" data-open="how">How it works</button>
+          <button type="button" class="link" data-open="rounds">Rounds and data</button>
+        </p>
         <div id="examples" class="examples"></div>
+      </section>
+      <section id="info" class="info" hidden>
+        <button id="info-back" type="button" class="link back">Back to the chat</button>
+        <div id="info-body"></div>
       </section>
       <section id="thread" class="thread" aria-live="polite"></section>
       <form id="ask" class="ask">
@@ -47,6 +87,32 @@
       </form>
     </main>
   </div>
+  <template id="how-it-works">
+    <h2>How it works</h2>
+    <p>The assistant answers from the <strong>aggregate and metadata tables</strong> built by <code>build_agent_data.py</code> from the harmonised ENSA Chad household files (SISAAP / WFP): the indicators by round, region and sex of the household head, the harmonisation rules, the inventory of the original variables, the independent Stata check of the merge, the quality checks and the documented data issues. It never sees a household record.</p>
+    <ol class="how-steps">
+      <li><strong>You ask</strong>, in English or French.</li>
+      <li><strong>The model chooses tools</strong>: read-only functions over the tables (indicators, rounds, regions, merge rules, the Stata check, quality checks, data issues, draft mappings for a new round). They compute the changes, gaps, rankings and correlations, so the model does no arithmetic.</li>
+      <li><strong>The model writes the answer</strong> from what the tools returned, under instructions that forbid inventing numbers, explaining causes the tables do not measure, or recommending a policy.</li>
+      <li><strong>The server checks every figure</strong> of the answer against the tool results of the question: green when all are found, orange with those not found, found only in the question or an earlier answer, written in the wrong unit, or a change written in the wrong direction. Small whole numbers and years are counted as not checked.</li>
+      <li><strong>The server lists the caveats</strong> of every tool result under the answer (unweighted rounds, hidden cells, seasons, the indicator's definition, point estimates only), whatever the model wrote.</li>
+      <li><strong>You see the table and the chart</strong> behind the answer, checked by the server (a line never joins February and October rounds), where they come from, and the tool calls.</li>
+    </ol>
+    <h3>Read the figures with care</h3>
+    <ul>
+      <li>They are survey estimates from the sample of each round: preliminary, not official ENSA or SISAAP results.</li>
+      <li>They are weighted where the round has a usable sampling weight; the unweighted rounds are named under each answer.</li>
+      <li>Point estimates only: no confidence interval or significance test here. The Word report of the harmonisation has 95% confidence intervals.</li>
+      <li>Compare February (lean season) with February, and October (post-harvest) with October.</li>
+      <li>Correlations across regions describe regions, not households. The tables describe changes; they do not explain them.</li>
+      <li>AI can make mistakes. Check the figures marked as not found, and the sources.</li>
+    </ul>
+    <h3>What is hidden, and why</h3>
+    <p>A cell of an indicator by region or by sex of the household head with fewer than <span data-fill="min_households">30</span> households is hidden: too few households to give a reliable figure, and too few to protect them. Because the national value is published with its parts, at least one more cell of the same breakdown is hidden with it, and hidden cells show no household count, so a hidden cell cannot be worked out from the national value and the other cells. The rule is provisional, open to review by the data owners, and set in <code>limits.json</code>. The assistant will not try to estimate a hidden cell.</p>
+    <h3>Limits and privacy</h3>
+    <p>Each question uses at most <span data-fill="max_tool_rounds">12</span> tool rounds and <span data-fill="seconds_per_question">180</span> seconds. Each account may ask <span data-fill="questions_per_day_per_user">50</span> questions a day, and all accounts together <span data-fill="questions_per_day">300</span>. Regional aggregates are sent to the model provider to answer: the Anthropic API by default, or a local model.</p>
+    <p>Your account is personal: the administrator creates it, and sign-ins, failures and password changes are logged. Your chats and your opinions on the answers are kept with your account on the computer that runs the app, visible to you only, and not in your browser. Sign out on a shared computer.</p>
+  </template>
   <script src="/static/chart.js"></script>
   <script src="/static/app.js"></script>
 </body>

@@ -2,6 +2,8 @@
 /data/
 /demo_data/
 evals/results/
+# The web app's state where LOCALAPPDATA is not set: accounts, daily counts, security log
+/local/
 
 # The data-sharing agreement record of this computer (see agreement.local.example.json)
 agreement.local.json

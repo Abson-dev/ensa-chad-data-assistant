@@ -1,3 +1,5 @@
+<img src="web/static/logo.svg" alt="" width="64" height="64">
+
 # ENSA data assistant
 
 [![Tests](https://github.com/Abson-dev/ensa-chad-data-assistant/actions/workflows/tests.yml/badge.svg)](https://github.com/Abson-dev/ensa-chad-data-assistant/actions/workflows/tests.yml)
@@ -14,7 +16,7 @@ It is the AI companion of the [ENSA Chad harmonisation](https://github.com/Abson
 
 ![An answer with a chart split by season, on synthetic data](docs/screenshots/trend-chart.png)
 
-*Synthetic data and a scripted reply, as in every screenshot here.*
+*Synthetic data and a scripted reply (or the server's fixed example), as in every screenshot here.*
 
 > **Status: tested offline, not yet with the live model.** The tools, the web app, the build and the security rules are tested. The quality of the model's own answers is not, because no API key has been available. Run [the evals](#test-it) before relying on it.
 
@@ -40,10 +42,11 @@ python ensa_cli.py rank_regions indicator=fcs_poor_borderline round_id=2025-10
 To chat with it, add an [Anthropic API key](https://console.anthropic.com) as `ANTHROPIC_API_KEY` and run:
 
 ```bash
-ENSA_AGENT_ALLOW_UNLOCKED=true python web/app.py     # then open http://127.0.0.1:8010
+python manage_users.py add you@example.org --name "Your Name" --admin   # your account (password typed, not shown)
+python web/app.py                                    # then open http://127.0.0.1:8010 and sign in
 ```
 
-Everything from the invented survey is labelled synthetic, in the tools and in the web app.
+Everything from the invented survey is labelled synthetic, in the tools and in the web app. Without an API key, the web app still shows a fixed example written by the server (below).
 
 ## How it works
 
@@ -68,9 +71,9 @@ The model chooses which tools to call and which columns and chart type to show. 
 | **Charts cannot mislead on season** | The server refuses a line joining February to October, a chart with duplicate rows, and non-numeric axes. |
 | **Text from the model cannot run** | The browser inserts it as text; a strict Content-Security-Policy forbids outside scripts, and nothing is loaded from outside the app. |
 | **Each question is bounded** | 12 tool rounds, 180 seconds and 500 rows, in [`limits.json`](limits.json). |
-| **Access is controlled** | The app listens on this computer only by default and refuses to start on a reachable host without a password. |
+| **Access is personal** | Every page needs an account created by the administrator ([`manage_users.py`](manage_users.py)); nobody signs up, and the app refuses to start without one. Passwords are hashed with scrypt and the temporary one must be changed at the first sign-in. Sessions can be ended by the server; 5 failures lock an account for 15 minutes; sign-ins, failures and changes are logged. Each account may ask 50 questions a day, and all accounts together 300. The app listens on this computer only by default. |
 
-**Regional aggregates are sent to the model provider (the Anthropic API by default) when a question needs them. Agree this use with the data owners before sharing the assistant.** A local model keeps them on premises: see [Model provider](#model-provider). Chat history stays in the user's browser, and can quote regional values.
+**Regional aggregates are sent to the model provider (the Anthropic API by default) when a question needs them. Agree this use with the data owners before sharing the assistant.** A local model keeps them on premises: see [Model provider](#model-provider). The accounts, the chats (which can quote regional values), the opinions on the answers, the counts of questions and the security log stay in the app's state folder on the computer that runs it: `%LOCALAPPDATA%\ensa-chad-data-assistant` on Windows (out of OneDrive, which can corrupt a database it syncs), `local/` elsewhere, never in the repository. The browser keeps no chat.
 
 ## Three ways to use it
 
@@ -81,6 +84,14 @@ The model chooses which tools to call and which columns and chart type to show. 
 | **Skill**: [`skill/SKILL.md`](skill/SKILL.md) with `ensa_cli.py` | An assistant that loads skills, such as Claude Code | The same tools from the assistant you already use |
 
 Anyone can also run the tools directly with `python ensa_cli.py`, with no API key.
+
+In the web app, the welcome page shows what the figures are and are not (survey estimates, preliminary, not official results), four starter questions and the links below; the side bar keeps each account's chats, on the server, and the count of questions asked today. The web app also gives:
+
+- **See an example**: a fixed answer the server writes from the tables, through the same tools, with no model: the trend of poor or borderline food consumption, each round compared with rounds of the same season, with its chart, caveats, check of the figures, provenance and tool calls. It needs no API key, costs nothing and does not count against the daily limit.
+- **An opinion under each answer** (useful or not, with a comment), kept in `feedback.jsonl` in the state folder, with the account that gave it. Read it to find weak answers; a question that failed is a good new line for `evals/questions.csv`.
+- **How it works** and **Rounds and data**: what the assistant reads, how an answer is made and checked, how to read the figures, what is hidden and why, the limits; the data version, the rounds, the tables and the tools with what each does.
+
+![The fixed example, written by the server from the tables with no model, on synthetic data](docs/screenshots/example.png)
 
 ## What it can answer
 
@@ -114,23 +125,24 @@ This needs the original files and the data owners' agreement.
    ```powershell
    setx ANTHROPIC_API_KEY "sk-ant-..."     # Windows, then open a new terminal
    ```
-3. **Agreement record.** Real tables are built and read only while the data-sharing agreement is recorded on this computer, complete and in force. Copy `agreement.local.example.json` to `agreement.local.json` (ignored by Git) and fill it in: the agreement's reference, the data owner, dates, scope, authorised roles, the model providers it allows (`allowed_model_providers`: `anthropic` or `local`, and `allowed_model_hosts` for a server on your network), and the SHA-256 of the signed document (`certutil -hashfile signed.pdf SHA256` on Windows), optionally with `signed_copy_path` so the copy is checked too. The build, the tools and the web app refuse real tables without it. When the agreement ends, delete the real tables with `python build_agent_data.py --purge`, and clear the browser's chat history.
+3. **Agreement record.** Real tables are built and read only while the data-sharing agreement is recorded on this computer, complete and in force. Copy `agreement.local.example.json` to `agreement.local.json` (ignored by Git) and fill it in: the agreement's reference, the data owner, dates, scope, authorised roles, the model providers it allows (`allowed_model_providers`: `anthropic` or `local`, and `allowed_model_hosts` for a server on your network), and the SHA-256 of the signed document (`certutil -hashfile signed.pdf SHA256` on Windows), optionally with `signed_copy_path` so the copy is checked too. The build, the tools and the web app refuse real tables without it. When the agreement ends, delete the real tables with `python build_agent_data.py --purge`; the chats and the feedback in the state folder (`ENSA_AGENT_STATE`) are not purged, delete that folder too.
 4. **Harmonised files.** Clone the [harmonisation repository](https://github.com/Abson-dev/ensa-chad-harmonization) next to this folder as `harmonization/`, or set `ENSA_HARMONIZATION` to its path. Run its pipeline, then its Stata check.
 5. **Tables** (about 1.5 minutes):
    ```bash
    python build_agent_data.py
    python build_agent_data.py --metadata-only     # only the merge tables, after a new Stata run
    ```
-6. **Start**: `run_web.bat`, or `python web/app.py` with `ENSA_AGENT_ALLOW_UNLOCKED=true`.
+6. **Accounts**: `run_web.bat` asks for yours the first time (administrator). Add the others with `python manage_users.py add someone@cgiar.org --name "First Last"`, and give them the temporary password by a separate channel; `python manage_users.py list` and `audit` show the accounts and the security log, and `reset-password`, `disable`, `enable` and `remove` manage them.
+7. **Start**: `run_web.bat`, or `python web/app.py`. The app refuses to start without an account.
 
-On a server, always set a password, and put HTTPS in front of it: `APP_PASSWORD=... HOST=0.0.0.0 python web/app.py`.
+On a server that others reach, put HTTPS in front of it and set `ENSA_AGENT_SECURE_COOKIE=true`: `HOST=0.0.0.0 python web/app.py`.
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | none | Needed for the model |
-| `APP_PASSWORD` | none | Password of the web app |
-| `ENSA_AGENT_ALLOW_UNLOCKED` | `false` | No password, on this computer only |
 | `HOST`, `PORT` | `127.0.0.1`, `8010` | Where the web app listens |
+| `ENSA_AGENT_STATE` | `%LOCALAPPDATA%\ensa-chad-data-assistant` on Windows, `local/` elsewhere | Where the web app keeps the accounts, chats, feedback, daily counts and security log. Keep it out of synced folders |
+| `ENSA_AGENT_SECURE_COOKIE` | `false` | Send the session cookie over HTTPS only; set it behind an HTTPS proxy |
 | `ENSA_AGENT_PROVIDER` | `anthropic` | `anthropic`, or `openai_compatible` for a local or other Chat Completions server |
 | `ENSA_AGENT_MODEL` | `claude-opus-5-5` | Model; required with `openai_compatible` |
 | `ENSA_AGENT_BASE_URL` | the provider's | API address; required with `openai_compatible` |
@@ -192,8 +204,9 @@ python evals/run_evals.py              # asks the real model each question, grad
 | `tests/test_masking.py` | The small-cell rule: from everything the tools return for one indicator and round, no hidden cell is determined | No |
 | `tests/test_tools.py` | Every tool, including its error messages | No |
 | `tests/test_publish_and_loop.py` | Chart checks and the agent loop, through the real tools with [scripted replies](tests/scripted_model.py) | Scripted |
-| `tests/test_web.py` | Streaming, password, sessions, limits, startup rule | Scripted |
-| `tests/test_browser.py` | The client in real Chrome under the production security policy: every chart type, injected HTML, CSV, history, phone width | Scripted |
+| `tests/test_web.py` | Accounts, sign-in, locks, sessions, private chats and their history, temporary passwords, the administrator's command line, streaming, daily limits, startup rule | Scripted |
+| `tests/test_web_pages.py` | The fixed example (no model, every figure found, same-season comparisons), the information pages, the feedback | Scripted |
+| `tests/test_browser.py` | The client in real Chrome under the production security policy: every chart type, injected HTML, CSV, sign-in and passwords, chats kept on the server, the example, the information pages, feedback, phone width | Scripted |
 | `tests/test_evals.py` | The evaluation itself: questions, expected values, grading, and a dry run end to end | Scripted |
 | `evals/run_evals.py` | 48 questions and 12 attack cases against thresholds set in advance: figures, trends and their direction, caveats, refusals, tools, cost per question | **Live** |
 
@@ -207,6 +220,7 @@ Only the evals say how good the model's answers are, and they have not been run 
 ├── ask.py                 command line: questions to the model
 ├── ensa_cli.py            command line: the tools, no API key
 ├── limits.json            limits per question and for the web app, and the small-cell rule
+├── manage_users.py        the administrator's command line: accounts and the security log
 ├── run_web.bat            starts the web app on this computer
 ├── ensa_agent/
 │   ├── indicators.py      the 58 indicator definitions
@@ -215,12 +229,14 @@ Only the evals say how good the model's answers are, and they have not been run 
 │   ├── results.py         checks what is published
 │   ├── system_prompt.md   the instructions: methods, caveats, merge rules, answer style
 │   ├── llm.py             model providers: Anthropic, OpenAI-compatible
+│   ├── example.py         the fixed example, written from the tables with no model
 │   └── agent.py           tool loop, history, token counts
-├── web/                   FastAPI server and browser client (Vega served locally)
+├── web/                   FastAPI server, accounts and browser client (Vega served locally)
 ├── skill/                 the same tools as a skill for any assistant
 ├── demo/                  the invented survey behind the demo and the tests
 ├── tests/, evals/         offline tests; live evals and the mapping backtest
-└── data/, demo_data/      generated, not versioned
+├── data/, demo_data/      generated, not versioned
+└── local/                 the web app's state where LOCALAPPDATA is not set, not versioned
 ```
 
 See also [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md). The design follows [eurostat-assistant](https://github.com/Abson-dev/eurostat-assistant).

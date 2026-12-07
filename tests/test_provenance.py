@@ -7,7 +7,8 @@ import tomllib
 
 import pytest
 from scripted_model import ScriptedClient
-from test_web import client, sse
+from webutil import chat_client as client
+from webutil import sse
 
 import ask
 from ensa_agent import provenance, tools
