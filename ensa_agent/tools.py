@@ -169,8 +169,10 @@ def _result(df: pd.DataFrame, call: dict, title: str, head: str = "", caveats: l
                     "args": call["args"], "caveats": list(dict.fromkeys(demo + list(caveats))),
                     "units": _units(df, indicators)}
     demo_line = "# SYNTHETIC DEMO DATA: every value is invented. Say so in your answer.\n" if demo else ""
+    # The reader sees indicators by their label (titles, caveats); the model also gets their ids, to call the next tool.
+    ids = f"# Indicator: {', '.join(dict.fromkeys(indicators.values()))}.\n" if indicators else ""
     lines = "".join(f"# Caveat: {c}\n" for c in caveats)
-    return f"result_id: {rid}\n{demo_line}{head}{lines}{text}"
+    return f"result_id: {rid}\n{demo_line}{ids}{head}{lines}{text}"
 
 
 # ---- Caveats --------------------------------------------------------------------------------------
@@ -198,10 +200,15 @@ def _unweighted(df: pd.DataFrame) -> str | None:
     return f"{UNWEIGHTED}{_round_list(df.loc[flag, 'round'])}." if flag.any() else None
 
 
+def _name(indicator: str) -> str:
+    """The indicator as a reader knows it, for titles and caveats: its label, not its id."""
+    return str(_table("indicator_catalog.csv").set_index("indicator").loc[indicator, "label"])
+
+
 def _indicator_caveats(indicator: str, t: pd.DataFrame | None = None) -> list[str]:
     """The definition of the indicator and the caveats of its domain, then those of the rows shown."""
     info = _table("indicator_catalog.csv").set_index("indicator").loc[indicator]
-    out = [f"{indicator}: {info['label']} ({info['unit']}). {info['definition']}"]
+    out = [f"{info['label']} ({info['unit']}): {info['definition']}"]
     if indicator.endswith("_round"):
         out.append("Round-specific indicator: each round's own items and severities, not comparable across rounds.")
     if info["domain"] == "exp":
@@ -375,7 +382,7 @@ def compare_rounds(indicator: str, round_a: str, round_b: str, breakdown: str = 
     if a[-2:] != b[-2:]:
         cav.insert(1, f"{names.get(a, a)} and {names.get(b, b)} are different seasons (February lean season, October "
                       "post-harvest): part of the change is seasonal.")
-    return _result(out, call, f"{indicator}: {a} to {b}", f"# {indicator}: {a} -> {b}.\n", cav,
+    return _result(out, call, f"{_name(indicator)}: {a} to {b}", f"# {indicator}: {a} -> {b}.\n", cav,
                    dict.fromkeys(VALUE_COLUMNS, indicator))
 
 
@@ -406,7 +413,7 @@ def rank_regions(indicator: str, round_id: str) -> str:
     cav = _indicator_caveats(indicator, t[t["breakdown"] == "region"])
     hidden = sorted(t.loc[(t["breakdown"] == "region") & t["suppressed"], "group"])
     head = f"# Hidden regions (no value, no household count): {', '.join(hidden)}.\n" if hidden else ""
-    return _result(out.sort_values("value", ascending=False), call, f"{indicator} by region, {rid[0]}", head, cav,
+    return _result(out.sort_values("value", ascending=False), call, f"{_name(indicator)} by region, {rid[0]}", head, cav,
                    dict.fromkeys(VALUE_COLUMNS, indicator))
 
 
@@ -445,7 +452,7 @@ def relate_indicators(indicator_x: str, indicator_y: str, round_id: str) -> str:
     cav = ["A descriptive association between regions: not causation, and not a household-level result."]
     for i in (indicator_x, indicator_y):
         cav += _indicator_caveats(i, t[t["indicator"] == i])
-    return _result(out, call, f"{indicator_x} and {indicator_y} by region, {rid[0]}", head, list(dict.fromkeys(cav)),
+    return _result(out, call, f"{_name(indicator_x)} and {_name(indicator_y)} by region, {rid[0]}", head, list(dict.fromkeys(cav)),
                    {indicator_x: indicator_x, indicator_y: indicator_y})
 
 
