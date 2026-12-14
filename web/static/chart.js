@@ -2,6 +2,19 @@
 window.ensaChart = (function () {
   const INK = "#1F2933", MUTED = "#6B7785", GRID = "#E6E9EE", ACCENT = "#2D7A46", SEASONS = { Oct: "#2D7A46", Feb: "#C17F3A" };
 
+  // Few bars and one colour: the value is written on each bar, so the reader does not have to read it off the axis.
+  const LABELLED_BARS = 12;
+  function withValues(bars, pub, field, along, vertical) {
+    const n = new Set(pub.rows.map((r) => r[along])).size;
+    if (pub.chart.series || n > LABELLED_BARS) return bars;
+    const place = vertical ? { dy: -5, baseline: "bottom" } : { dx: 4, align: "left", baseline: "middle" };
+    // No filter of its own: a second data source would lose the bars' order. Empty values draw no label.
+    const text = { mark: { type: "text", ...place, color: INK, fontSize: 11 },
+      encoding: { x: bars.encoding.x, y: bars.encoding.y, ...(bars.encoding.xOffset ? { xOffset: bars.encoding.xOffset } : {}),
+        text: { field, type: "quantitative", format: ",.1~f" } } };
+    return { layer: [bars, text] };
+  }
+
   function axisConfig() {
     return {
       font: "Inter, 'Segoe UI', Arial, sans-serif",
@@ -34,9 +47,12 @@ window.ensaChart = (function () {
     }
     if (c.type === "bar") {
       const yNumeric = pub.rows.some((r) => typeof r[c.y] === "number");
-      const enc = yNumeric ? { x: { ...cat(c.x), sort: c.x_order || "-y", axis: { labelAngle: -40 } }, y: num(c.y) } : { y: { ...cat(c.y), sort: "-x" }, x: num(c.x) };
+      // Up to eight short names read level; more are turned so that they do not overlap.
+      const few = new Set(pub.rows.map((r) => r[yNumeric ? c.x : c.y])).size <= 8;
+      const enc = yNumeric ? { x: { ...cat(c.x), sort: c.x_order || "-y", axis: { labelAngle: few ? 0 : -40 } }, y: num(c.y) } : { y: { ...cat(c.y), sort: "-x" }, x: num(c.x) };
       if (c.series) { enc.color = colour; enc.xOffset = { field: c.series }; } else { enc.color = colour; }
-      return { ...base, mark: { type: "bar" }, encoding: { ...enc, tooltip: tip } };
+      const bars = { mark: { type: "bar", cornerRadiusEnd: 3 }, encoding: { ...enc, tooltip: tip } };
+      return { ...base, ...withValues(bars, pub, yNumeric ? c.y : c.x, yNumeric ? c.x : c.y, yNumeric) };
     }
     if (c.type === "scatter") {
       return { ...base, mark: { type: "point", size: 80, filled: true, color: ACCENT }, encoding: { x: num(c.x), y: num(c.y), tooltip: tip } };
