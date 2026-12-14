@@ -141,8 +141,14 @@ class AnthropicProvider:
             tools=tools,
             messages=messages,
             output_config={"effort": self.cfg.effort},
+            # The whole request is cached too, not only the instructions: each round of the tool loop sends the
+            # earlier rounds again, and they are then read from the cache (0.05 times the input price on Opus 5.5).
+            cache_control={"type": "ephemeral"},
+            # Thinking is always on for Claude Opus 5.5. A thinking block the API cannot match to this conversation,
+            # such as one the fallback model wrote after a refusal, is dropped instead of failing the request.
+            thinking={"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
             # If the model declines a request, the API retries it on a fallback model automatically.
-            betas=["server-side-fallback-2026-07-01"],
+            betas=["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"],
             fallbacks="default",
         )
         u = m.usage
