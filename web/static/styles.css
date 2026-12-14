@@ -49,13 +49,18 @@ button { cursor: pointer; }
 
 .main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .banner { background: var(--amber-pale); color: var(--amber); border-bottom: 1px solid #F1E3BD; padding: .5rem 1.5rem; font-size: .85rem; font-weight: 600; }
-.welcome { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 1.5rem; overflow-y: auto; }
+.welcome { flex: 1; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; text-align: center; padding: 1.5rem; overflow-y: auto; }
+/* Centred while it fits; when the window is short (a phone, a small laptop), it starts at the top and scrolls instead of
+   being cut above the banner. */
+.welcome::before, .welcome::after { content: ""; margin: auto; }
 .kicker { margin: 0; color: var(--green-dark); font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .welcome h1 { margin: .5rem 0; max-width: 760px; color: var(--side); font-size: clamp(1.7rem, 3.4vw, 2.6rem); font-weight: 750; letter-spacing: -.02em; line-height: 1.15; }
 .lead { margin: 0 0 1.6rem; color: var(--ink-2); }
 .examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .6rem; width: 100%; max-width: 860px; }
 .example { display: flex; gap: .6rem; align-items: baseline; padding: .8rem .9rem; background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; text-align: left; font-weight: 650; font-size: .88rem; }
 .example:hover { border-color: var(--green); background: var(--green-pale); }
+.example-words { display: flex; flex-direction: column; gap: .25rem; }
+.example-q { color: var(--muted); font-size: .78rem; font-weight: 450; line-height: 1.4; }
 .example .num { color: var(--muted); font-size: .74rem; font-weight: 500; }
 
 .thread { flex: 1 1 auto; overflow-y: auto; padding: 1rem 1.5rem; min-height: 0; }
@@ -176,3 +181,22 @@ button.link:hover { color: var(--side); }
 .documents-cited ul { margin: 0; padding-left: 1.2rem; }
 .documents-cited a { color: var(--green-dark); }
 .grounding.documents { color: var(--ink-2); }
+
+/* An empty history says what it is for. */
+.history:empty::before { content: "Your chats will appear here."; display: block; padding: .45rem .55rem; color: var(--side-text); font-size: .8rem; font-style: italic; opacity: .8; }
+
+/* Printing, or saving as PDF, gives the conversation alone: no side bar, question box, filters or feedback. The banner
+   stays, so a printed demo still says that its values are invented. */
+@media print {
+  body { background: #fff; font-size: 11pt; }
+  .app { display: block; height: auto; }
+  .side, .ask, .feedback, .table-bar, .welcome, .back, button.trace { display: none !important; }
+  .main, .thread, .info { display: block; height: auto; overflow: visible; }
+  .q { background: #fff; color: var(--ink); border: 1px solid var(--grid); }
+  .result { box-shadow: none; break-inside: avoid; }
+  .table-wrap { max-height: none; overflow: visible; }
+  table.data th { position: static; }
+  /* Wide tables wrap their cells instead of running off the page. */
+  table.data { min-width: 0; width: 100%; font-size: 8pt; }
+  table.data td, .sort { white-space: normal; max-width: none; overflow: visible; }
+}

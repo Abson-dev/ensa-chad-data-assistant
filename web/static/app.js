@@ -495,7 +495,10 @@
     EXAMPLES.forEach(([title, q], i) => {
       const b = el("button", "example");
       b.type = "button";
-      b.append(el("span", "num", String(i + 1).padStart(2, "0")), el("span", "", title));
+      // The card shows the question it sends: a click asks it at once.
+      const words = el("span", "example-words");
+      words.append(el("span", "example-title", title), el("span", "example-q", q));
+      b.append(el("span", "num", String(i + 1).padStart(2, "0")), words);
       b.onclick = () => { $("question").value = q; ask(q); $("question").value = ""; };
       box.append(b);
     });
