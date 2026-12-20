@@ -77,13 +77,14 @@ The model chooses which tools to call and which columns and chart type to show. 
 
 **Regional aggregates are sent to the model provider (the Anthropic API by default) when a question needs them. Agree this use with the data owners before sharing the assistant.** A local model keeps them on premises: see [Model provider](#model-provider). The accounts, the chats (which can quote regional values), the opinions on the answers, the counts of questions and the security log stay in the app's state folder on the computer that runs it: `%LOCALAPPDATA%\ensa-chad-data-assistant` on Windows (out of OneDrive, which can corrupt a database it syncs), `local/` elsewhere, never in the repository. The browser keeps no chat.
 
-## Three ways to use it
+## Four ways to use it
 
 | Way | Needs | For |
 |---|---|---|
 | **Web app**: `run_web.bat` (Windows) or `python web/app.py` | `ANTHROPIC_API_KEY` | Chat, charts, tables, CSV |
 | **Command line**: `python ask.py "..."` | `ANTHROPIC_API_KEY` | One question, or interactive |
 | **Skill**: [`skill/SKILL.md`](skill/SKILL.md) with `ensa_cli.py` | An assistant that loads skills, such as Claude Code | The same tools from the assistant you already use |
+| **MCP server**: `python mcp_server.py` | An MCP client, such as Claude Desktop or Claude Code | The same tools, with their caveats and provenance, in any app that speaks the Model Context Protocol ([below](#mcp-server)) |
 
 Anyone can also run the tools directly with `python ensa_cli.py`, with no API key.
 
@@ -91,9 +92,34 @@ In the web app, the welcome page shows what the figures are and are not (survey 
 
 - **See an example**: a fixed answer the server writes from the tables, through the same tools, with no model: the trend of poor or borderline food consumption, each round compared with rounds of the same season, with its chart, caveats, check of the figures, provenance and tool calls. It needs no API key, costs nothing and does not count against the daily limit.
 - **An opinion under each answer** (useful or not, with a comment), kept in `feedback.jsonl` in the state folder, with the account that gave it. Read it to find weak answers; a question that failed is a good new line for `evals/questions.csv`.
+- **Under each answer**: two or three suggested questions to ask next, built by the server from the tool calls of the answer, with no model call ([`followups.py`](ensa_agent/followups.py)): the same indicator by region or by sex of the household head, the regions ranked in the latest round, the trend in the region that ranked first, a data question after a search of the documents. They are only questions the tools can answer, never a cause, a forecast, a recommendation or a hidden value, in the language of the question; a click asks one. None after an error or a refusal, nor under the example.
+- **Download the answer (HTML)**: one file with the question, the answer, the chart (as SVG), the table, the check of the figures, the caveats, the documents cited, the provenance and the tool calls, with a banner when the data are the demo. Built in the browser from the answer on screen, every text escaped; no script, inline CSS only, a Content-Security-Policy that blocks anything from outside: it opens offline and prints cleanly.
+- **@ in the question box**: typing `@` lists the regions of the tables (accents ignored; arrows, Enter or Tab to pick, Escape to close), from `/api/places`, which needs an account and gives names and codes only. The region picked shows as a chip above the box. The server checks it against the regions it knows (an unknown one is dropped) and puts one line before the question it gives the model, `[Place selected: Lac (region)]` or `[Lieu choisi : Lac (région)]`, which the instructions describe as the reader's selection, data and not an instruction. The chat keeps the question as typed.
 - **How it works** and **Rounds and data**: what the assistant reads, how an answer is made and checked, how to read the figures, what is hidden and why, the limits; the data version, the rounds, the tables and the tools with what each does.
 
 ![The fixed example, written by the server from the tables with no model, on synthetic data](docs/screenshots/example.png)
+
+## MCP server
+
+[`mcp_server.py`](mcp_server.py) serves the read-only tools of `ensa_cli.py` over the Model Context Protocol, so that Claude Desktop, Claude Code or another MCP client can call them. It needs no API key: the client's own model answers. A result with a table keeps its `# Caveat:` lines and ends with its `# Provenance.` line, as in the shell. The server also gives the client short answering rules (its instructions) and the web app's full rules as the prompt `ensa_rules`. There is no `publish_result`: the rules ask the client's model to show the rows and pass on the caveats. One more read-only tool, `check_answer(text, question)`, runs the web app's figure check ([`grounding.py`](ensa_agent/grounding.py)) on a draft answer against the tool results this server returned in the session (the last 40 data results and the last 40 document results, kept apart) and returns what the web app shows under an answer: figures verified, not found, found only in the question or only in the documents, direction and unit mismatches, and figures not checked. The instructions ask the client's model to pass its draft to it and fix what it reports.
+
+Claude Desktop (`claude_desktop_config.json`, Settings, Developer, Edit config), with the paths of this computer:
+
+```json
+{
+  "mcpServers": {
+    "ensa-chad-data": {
+      "command": "C:\\path\\to\\ensa-agent\\python.exe",
+      "args": ["C:\\path\\to\\ensa-chad-data-assistant\\mcp_server.py"],
+      "env": { "ENSA_AGENT_DATA": "C:\\path\\to\\ensa-chad-data-assistant\\demo_data" }
+    }
+  }
+}
+```
+
+Claude Code: `claude mcp add ensa-chad-data -- python mcp_server.py`, from the root of this repository.
+
+**Real tables** are served only while the data-sharing agreement is valid, as for the other ways, and only when the configuration also says which model provider the client sends the results to: `"ENSA_MCP_CLIENT_PROVIDER": "anthropic"` for Claude Desktop or Claude Code, `"local"` for a model on this computer or on a host of `allowed_model_hosts`. It must be in the agreement's `allowed_model_providers`. The server cannot see the client's model, so this is the declaration of the person who sets it up: do not connect the server to a client whose model the agreement does not cover. The client keeps its own history of the results it received, outside this app's state folder.
 
 ## What it can answer
 
@@ -248,6 +274,7 @@ Only the evals say how good the model's answers are, and they have not been run 
 ├── scan_round.py          metadata of a new round (runs in ensa-chad)
 ├── ask.py                 command line: questions to the model
 ├── ensa_cli.py            command line: the tools, no API key
+├── mcp_server.py          the same tools over MCP, for Claude Desktop or Claude Code
 ├── limits.json            limits per question and for the web app, and the small-cell rule
 ├── manage_users.py        the administrator's command line: accounts and the security log
 ├── run_web.bat            starts the web app on this computer

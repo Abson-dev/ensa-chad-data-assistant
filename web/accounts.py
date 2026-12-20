@@ -327,5 +327,7 @@ class Accounts:
         turns = [t for t in c["turns"] if not t.get("error") and not t.get("example") and t.get("text")]
         out = []
         for t in turns[-n:]:
-            out += [{"role": "user", "content": t["question"][:chars]}, {"role": "assistant", "content": t["text"][:chars]}]
+            # The line naming a place picked in the question box goes back with its question (written by the server).
+            asked = (t["place"]["line"] + "\n" if isinstance(t.get("place"), dict) and t["place"].get("line") else "") + t["question"]
+            out += [{"role": "user", "content": asked[:chars]}, {"role": "assistant", "content": t["text"][:chars]}]
         return out

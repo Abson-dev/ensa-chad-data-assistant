@@ -13,7 +13,7 @@ import uvicorn
 from scripted_model import ScriptedClient
 from webutil import PASSWORD, add
 
-from ensa_agent import tools
+from ensa_agent import places, tools
 from ensa_agent.agent import EnsaAgent
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -43,12 +43,18 @@ CASES = {
 }
 
 
+# What the model was asked, with the line naming a place picked with "@".
+ASKED = []
+
+
 class Router(EnsaAgent):
     def __init__(self):
         super().__init__(client=ScriptedClient([]))
 
     def ask(self, question, on_event=None):
-        key = next(k for k in CASES if k in question)
+        ASKED.append(question)
+        # A suggested follow-up names none of the cases: it gets the trend.
+        key = next((k for k in CASES if k in question), "trend")
         self.client.script, self.client.answer = CASES[key]
         if key in ("size", "wrongway"):
             self.client.answer = self.client.answer.format(**tools._table("rounds.csv").iloc[0])
@@ -356,3 +362,101 @@ def test_the_documents_cited_and_their_figures_are_shown_apart(page):
     assert "From the reference documents, not the data: 21, 35" in turn.locator(".grounding.documents").text_content()
     assert "Documents: index built" in turn.locator(".provenance").last.text_content()
     assert not page.problems and not page.outside
+
+
+REPORT_CSP = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">"""
+
+
+def report(page, turn):
+    with page.expect_download() as d:
+        turn.locator(".answer-actions .report").click()
+    return d.value.suggested_filename, Path(d.value.path()).read_text(encoding="utf-8-sig")
+
+
+def test_the_answer_downloads_as_one_html_file_that_works_offline(page, browser):
+    turn = ask(page, "trend")
+    turn.locator(".chart svg").first.wait_for(timeout=10000)
+    name, html = report(page, turn)
+    assert re.fullmatch(r"ensa-answer-\d{4}-\d{2}-\d{2}-1\.html", name)
+    assert html.startswith("<!doctype html>") and REPORT_CSP in html and '<meta charset="utf-8">' in html
+    assert "<script" not in html and not re.search(r"\son\w+=", html) and "<link" not in html
+    assert "SYNTHETIC DEMO DATA" in html and "Point estimates only" in html and "Assistant's note: Hollow: unweighted." in html
+    assert "<svg" in html and html.count("<tr>") >= 15  # the chart, and the 14 rows of the table with its head
+    assert "Provenance. Tables: get_indicator(indicator=fcs_poor_borderline" in html and "<code>get_indicator</code>" in html
+    assert "Check of the figures" in html
+    # Opened from disk, it shows without asking for anything and without an error.
+    path = Path(tempfile.mkdtemp(prefix="ensa_report_")) / name
+    path.write_text(html, encoding="utf-8")
+    other = browser.new_context(java_script_enabled=False).new_page()
+    requests = []
+    other.on("request", lambda r: requests.append(r.url))
+    other.goto(path.as_uri())
+    assert other.locator("h1").text_content() == "ENSA data assistant: answer" and other.locator(".chart svg").count() == 1
+    assert requests == [path.as_uri()]
+    other.context.close()
+    assert not page.problems and not page.outside
+
+
+def test_the_report_escapes_the_model_text(page):
+    turn = ask(page, "attack")
+    _, html = report(page, turn)
+    assert "<img" not in html and "&lt;img src=x" in html and "&lt;script&gt;" in html and "<strong>plain</strong>" in html
+
+
+def test_follow_ups_are_buttons_that_ask_the_question(page):
+    turn = ask(page, "trend")
+    buttons = turn.locator(".followups .followup")
+    assert 2 <= buttons.count() <= 3
+    first = buttons.first.text_content()
+    assert first.startswith("Show ") and "by region" in first
+    buttons.first.click()
+    page.locator(".turn .a").nth(1).wait_for(timeout=15000)
+    assert page.locator(".turn .q").last.text_content() == first and ASKED[-1] == first
+    assert not page.problems
+
+
+def test_at_opens_the_places_and_the_keyboard_picks_one(page):
+    # expect() waits for the list of the last key typed: each key updates it.
+    expect = sync_api.expect
+    box = page.locator("#question")
+    box.press_sequentially("trend in @wad")
+    options = page.locator("#place-list li")
+    expect(options).to_have_count(1)
+    expect(options.first).to_have_text(re.compile("^Wadi Fira"))
+    box.press("Enter")
+    assert box.input_value() == "trend in Wadi Fira" and page.locator("#place-list").is_hidden()
+    assert "Wadi Fira (region)" in page.locator("#place-chip .chip").text_content()
+    # Accents are ignored; the arrows move; Escape closes without picking.
+    box.press_sequentially(" @ouaddaï")
+    expect(options).to_have_count(1)
+    expect(options.first).to_have_text(re.compile("^Ouaddai"))
+    box.press("Escape")
+    assert page.locator("#place-list").is_hidden() and box.input_value().endswith("@ouaddaï")
+    box.fill("trend in Wadi Fira ")
+    box.press_sequentially("@")
+    expect(options).to_have_count(len(places.known()))
+    box.press("ArrowDown")
+    expect(options.nth(1)).to_have_attribute("aria-selected", "true")
+    second = options.nth(1).text_content()
+    assert box.get_attribute("aria-activedescendant") == "place-1"
+    box.press("ArrowUp")
+    box.press("Tab")
+    assert page.locator("#place-list").is_hidden() and second not in box.input_value()
+    # Sending: the model gets the line naming the place picked last, the chat shows the question as typed.
+    box.press("Enter")
+    page.locator(".turn .a").first.wait_for(timeout=15000)
+    assert ASKED[-1].startswith("[Place selected: Batha (region)]\ntrend in Wadi Fira Batha")
+    assert page.locator(".turn .q").first.text_content() == "trend in Wadi Fira Batha"
+    assert page.locator(".turn .place-tag").text_content() == "Place selected: Batha (region)"
+    assert page.locator("#place-chip").is_hidden()
+    assert not page.problems and not page.outside
+
+
+def test_the_place_chip_can_be_removed(page):
+    box = page.locator("#question")
+    box.press_sequentially("@la")
+    sync_api.expect(page.locator("#place-list li").first).to_have_text(re.compile("^Lac"))
+    page.locator("#place-list li").first.click()
+    assert box.input_value() == "Lac" and page.locator("#place-chip").is_visible()
+    page.locator("#place-chip .chip-remove").click()
+    assert page.locator("#place-chip").is_hidden() and box.input_value() == "Lac"
