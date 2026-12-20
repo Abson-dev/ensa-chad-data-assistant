@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import agreement, grounding, llm, results, tools
+from . import agreement, followups, grounding, llm, results, tools
 
 try:
     MODEL = llm.settings().model
@@ -49,6 +49,9 @@ class Answer:
     # The reference documents the answer cites, among those its searches returned (tools.cited_documents): id,
     # title, organisation, year, pages, link and licence.
     documents: list[dict] = field(default_factory=list)
+    # Two or three questions the reader may ask next, built by the server from the tool calls (followups.py); none
+    # after a refusal or an answer stopped at a limit.
+    followups: list[str] = field(default_factory=list)
 
 
 REVISE = ("Check of your answer by the server, before the reader sees it:\n{items}\nCorrect each of these from the tool "
@@ -147,6 +150,8 @@ class EnsaAgent:
         if text and not refused:
             checked = grounding.check(text, list(tools.OUTPUTS), unchecked=[question] + earlier,
                                       documents=list(tools.DOC_OUTPUTS))
+        # Follow-ups only after a whole answer: not after a refusal, nor an answer cut off or stopped at a limit.
+        complete = bool(text) and not refused and last.stop_reason in ("end_turn", "stop_sequence") and not timed_out
         # Keep only the question and the final answer in the history (append-only).
         self.history += [{"role": "user", "content": question}, {"role": "assistant", "content": text or "(no text)"}]
         published = tools.PUBLISHED[0] if tools.PUBLISHED else results.default_publication(
@@ -157,7 +162,8 @@ class EnsaAgent:
                       tools.caveats(), cache_read_tokens=usage.cache_read_tokens,
                       cache_creation_tokens=usage.cache_creation_tokens,
                       provenance=tools.provenance(), revised=revised,
-                      documents=tools.cited_documents(text) if text and not refused else [])
+                      documents=tools.cited_documents(text) if text and not refused else [],
+                      followups=followups.build(question, list(tools.TRACE)) if complete else [])
 
     def reset(self) -> None:
         self.history.clear()

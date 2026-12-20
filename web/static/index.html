@@ -80,9 +80,11 @@
         <div id="info-body"></div>
       </section>
       <section id="thread" class="thread" aria-live="polite"></section>
+      <div id="place-chip" class="place-chip" hidden></div>
       <form id="ask" class="ask">
         <label for="question" class="sr-only">Your question</label>
-        <textarea id="question" rows="2" maxlength="2000" placeholder="Ask about a variable, a round, a region…"></textarea>
+        <textarea id="question" rows="2" maxlength="2000" placeholder="Ask about a variable, a round, a region… Type @ to pick a region." aria-autocomplete="list" aria-controls="place-list"></textarea>
+        <ul id="place-list" class="place-list" role="listbox" aria-label="Places" hidden></ul>
         <button id="send" type="submit">Ask</button>
       </form>
     </main>
