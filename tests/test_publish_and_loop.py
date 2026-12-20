@@ -136,3 +136,14 @@ def test_the_instructions_name_every_merge_tool_and_cover_the_cautions():
         assert name in SYSTEM
     for caution in ("Never estimate", "significant", "unweighted", "February"):
         assert caution in SYSTEM
+
+
+def test_the_whole_request_is_cached_and_thinking_blocks_are_bound():
+    """The tool loop's earlier rounds are read from the cache, and a thinking block the API cannot match to the
+    conversation (one the fallback model wrote) is dropped instead of failing the request."""
+    agent = scripted([])
+    agent.ask("q")
+    kw = agent.client.calls[0]
+    assert kw["cache_control"] == {"type": "ephemeral"}
+    assert kw["thinking"] == {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
+    assert kw["betas"] == ["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"]
