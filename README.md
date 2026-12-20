@@ -77,13 +77,14 @@ The model chooses which tools to call and which columns and chart type to show. 
 
 **Regional aggregates are sent to the model provider (the Anthropic API by default) when a question needs them. Agree this use with the data owners before sharing the assistant.** A local model keeps them on premises: see [Model provider](#model-provider). The accounts, the chats (which can quote regional values), the opinions on the answers, the counts of questions and the security log stay in the app's state folder on the computer that runs it: `%LOCALAPPDATA%\ensa-chad-data-assistant` on Windows (out of OneDrive, which can corrupt a database it syncs), `local/` elsewhere, never in the repository. The browser keeps no chat.
 
-## Three ways to use it
+## Four ways to use it
 
 | Way | Needs | For |
 |---|---|---|
 | **Web app**: `run_web.bat` (Windows) or `python web/app.py` | `ANTHROPIC_API_KEY` | Chat, charts, tables, CSV |
 | **Command line**: `python ask.py "..."` | `ANTHROPIC_API_KEY` | One question, or interactive |
 | **Skill**: [`skill/SKILL.md`](skill/SKILL.md) with `ensa_cli.py` | An assistant that loads skills, such as Claude Code | The same tools from the assistant you already use |
+| **MCP server**: `python mcp_server.py` | An MCP client, such as Claude Desktop or Claude Code | The same tools, with their caveats and provenance, in any app that speaks the Model Context Protocol ([below](#mcp-server)) |
 
 Anyone can also run the tools directly with `python ensa_cli.py`, with no API key.
 
@@ -94,6 +95,28 @@ In the web app, the welcome page shows what the figures are and are not (survey 
 - **How it works** and **Rounds and data**: what the assistant reads, how an answer is made and checked, how to read the figures, what is hidden and why, the limits; the data version, the rounds, the tables and the tools with what each does.
 
 ![The fixed example, written by the server from the tables with no model, on synthetic data](docs/screenshots/example.png)
+
+## MCP server
+
+[`mcp_server.py`](mcp_server.py) serves the read-only tools of `ensa_cli.py` over the Model Context Protocol, so that Claude Desktop, Claude Code or another MCP client can call them. It needs no API key: the client's own model answers. A result with a table keeps its `# Caveat:` lines and ends with its `# Provenance.` line, as in the shell. The server also gives the client short answering rules (its instructions) and the web app's full rules as the prompt `ensa_rules`. There is no `publish_result` and no automatic figure check: the rules ask the client's model to show the rows, pass on the caveats and check each figure itself.
+
+Claude Desktop (`claude_desktop_config.json`, Settings, Developer, Edit config), with the paths of this computer:
+
+```json
+{
+  "mcpServers": {
+    "ensa-chad-data": {
+      "command": "C:\\path\\to\\ensa-agent\\python.exe",
+      "args": ["C:\\path\\to\\ensa-chad-data-assistant\\mcp_server.py"],
+      "env": { "ENSA_AGENT_DATA": "C:\\path\\to\\ensa-chad-data-assistant\\demo_data" }
+    }
+  }
+}
+```
+
+Claude Code: `claude mcp add ensa-chad-data -- python mcp_server.py`, from the root of this repository.
+
+**Real tables** are served only while the data-sharing agreement is valid, as for the other ways, and only when the configuration also says which model provider the client sends the results to: `"ENSA_MCP_CLIENT_PROVIDER": "anthropic"` for Claude Desktop or Claude Code, `"local"` for a model on this computer or on a host of `allowed_model_hosts`. It must be in the agreement's `allowed_model_providers`. The server cannot see the client's model, so this is the declaration of the person who sets it up: do not connect the server to a client whose model the agreement does not cover. The client keeps its own history of the results it received, outside this app's state folder.
 
 ## What it can answer
 
@@ -248,6 +271,7 @@ Only the evals say how good the model's answers are, and they have not been run 
 ├── scan_round.py          metadata of a new round (runs in ensa-chad)
 ├── ask.py                 command line: questions to the model
 ├── ensa_cli.py            command line: the tools, no API key
+├── mcp_server.py          the same tools over MCP, for Claude Desktop or Claude Code
 ├── limits.json            limits per question and for the web app, and the small-cell rule
 ├── manage_users.py        the administrator's command line: accounts and the security log
 ├── run_web.bat            starts the web app on this computer
