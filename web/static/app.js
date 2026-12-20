@@ -7,8 +7,10 @@
     ["Compare seasons", "How has poor or borderline food consumption changed, comparing October with October?"],
     ["Compare regions", "Quelles régions ont les taux les plus élevés de consommation pauvre ou limite en octobre 2025 ?"],
   ];
-  // chats: the account's chat list from the server; current: the open chat {id, title, turns}.
-  let chats = [], current = null, running = false, limits = {};
+  // chats: the account's chat list from the server; current: the open chat {id, title, turns}; data: the tables'
+  // build info from /api/status; views: the Vega view of each answer's chart, for its report.
+  let chats = [], current = null, running = false, limits = {}, data = null;
+  const views = new WeakMap();
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 
   // Small safe renderer: headings, lists, tables, bold and inline code, built as DOM nodes.
@@ -245,9 +247,133 @@
     return box;
   }
 
+  // ---- The answer as one HTML file ------------------------------------------------------------------------------
+  // Built here from the answer in memory, as a new document whose nodes are made with textContent (the same safe
+  // renderer as on screen), then serialised: every text is escaped. No script; inline CSS; works offline.
+  const REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+  const REPORT_CSS = `
+body { max-width: 900px; margin: 2rem auto; padding: 0 1.2rem; color: #1F2933; font: 14px/1.5 "Segoe UI", Roboto, Arial, sans-serif; }
+h1 { color: #1E3A2A; font-size: 1.4rem; margin: 0 0 .2rem; } h2 { color: #1E3A2A; font-size: 1.05rem; margin: 1.4rem 0 .4rem; border-bottom: 1px solid #E2E6EB; padding-bottom: .2rem; }
+h3, h4 { color: #1E3A2A; font-size: .98rem; margin: .8rem 0 .3rem; }
+.banner { background: #FFF7E0; color: #83610A; border: 1px solid #F1E3BD; padding: .5rem .8rem; font-weight: 700; border-radius: 6px; }
+.meta, .muted, .provenance { color: #4A5563; font-size: .8rem; overflow-wrap: anywhere; }
+.q { background: #F3F5F7; border-left: 3px solid #1E3A2A; padding: .5rem .8rem; white-space: pre-wrap; }
+code { background: #E9F4EC; color: #1F5C34; padding: 0 .25rem; border-radius: 4px; }
+table { border-collapse: collapse; margin: .4rem 0 .8rem; font-size: .82rem; font-variant-numeric: tabular-nums; }
+th, td { border: 1px solid #E2E6EB; padding: .2rem .5rem; text-align: left; vertical-align: top; } th { background: #F3F5F7; } td.num { text-align: right; }
+.chart svg { max-width: 100%; height: auto; }
+.grounding { padding: .3rem .6rem; border-radius: 6px; font-size: .85rem; } .grounding.ok { background: #E9F4EC; color: #1F5C34; } .grounding.warn { background: #FFF7E0; color: #83610A; font-weight: 600; }
+.caveats, .documents-cited { border-left: 3px solid #83610A; padding: .3rem .8rem; font-size: .85rem; } .documents-cited { border-color: #2D7A46; }
+.caveats-title, .documents-title { font-weight: 650; margin: 0 0 .2rem; } .note { color: #4A5563; font-size: .85rem; }
+a { color: #1F5C34; }
+@media print { body { margin: 0; max-width: none; font-size: 10pt; } h2 { break-after: avoid; } tr, .chart, .grounding { break-inside: avoid; } a { color: inherit; } }`;
+
+  // The chart of the answer, drawn by Vega as SVG, cleaned before it enters the report: no script, no event handler,
+  // no link out. The report's Content-Security-Policy would block them anyway.
+  function cleanSvg(markup) {
+    const svg = new DOMParser().parseFromString(markup, "image/svg+xml").documentElement;
+    if (!svg || svg.localName !== "svg" || svg.getElementsByTagName("parsererror").length) return null;
+    svg.querySelectorAll("script, foreignObject, iframe, embed, object, image, use, a").forEach((n) => n.remove());
+    [svg, ...svg.querySelectorAll("*")].forEach((n) => [...n.attributes].forEach((a) => {
+      if (/^on/i.test(a.name) || /href$/i.test(a.name)) n.removeAttribute(a.name);
+    }));
+    return svg;
+  }
+
+  function staticTable(pub) {
+    const t = el("table"), head = t.createTHead().insertRow(), body = t.createTBody();
+    pub.columns.forEach((c) => head.append(el("th", "", c.replace(/_/g, " "))));
+    pub.rows.forEach((r) => {
+      const tr = body.insertRow();
+      pub.columns.forEach((c) => { const td = tr.insertCell(); td.textContent = fmt(r[c]); if (typeof r[c] === "number") td.className = "num"; });
+    });
+    return t;
+  }
+
+  function isDemo(entry) {
+    const d = entry.provenance && entry.provenance.data;
+    return !!((d && d.mode === "demo") || (data && data.synthetic));
+  }
+
+  function reportHtml(entry, svgMarkup) {
+    const doc = document.implementation.createHTMLDocument("ENSA data assistant: answer");
+    doc.documentElement.lang = "en";
+    const meta = (attrs) => { const m = doc.createElement("meta"); Object.entries(attrs).forEach(([k, v]) => m.setAttribute(k, v)); return m; };
+    const style = doc.createElement("style");
+    style.textContent = REPORT_CSS;
+    doc.head.prepend(meta({ charset: "utf-8" }), meta({ "http-equiv": "Content-Security-Policy", content: REPORT_CSP }),
+      meta({ name: "viewport", content: "width=device-width, initial-scale=1" }));
+    doc.head.append(style);
+    const b = doc.body;
+    if (isDemo(entry)) b.append(el("p", "banner", "SYNTHETIC DEMO DATA: every value is invented."));
+    b.append(el("h1", "", "ENSA data assistant: answer"));
+    b.append(el("p", "meta", `Asked ${entry.at ? String(entry.at).replace("T", " ").slice(0, 16) + " UTC" : "unknown"}; saved ${new Date().toISOString().slice(0, 10)}. `
+      + "Survey estimates from the harmonised ENSA rounds: preliminary, not official ENSA or SISAAP results. Regional estimates are shared under the data owners' agreement: keep them out of anything public."));
+    b.append(el("h2", "", "Question"), el("p", "q", entry.question));
+    if (entry.place) b.append(el("p", "muted", `Place selected: ${entry.place.name} (${entry.place.level})`));
+    if (entry.example) b.append(el("p", "muted", "Example · written by the server from the tables, no model"));
+    b.append(el("h2", "", "Answer"));
+    const text = el("div", "answer-text");
+    markdown(text, entry.text || "");
+    b.append(text);
+    const pub = entry.published;
+    if (pub) {
+      b.append(el("h2", "", pub.title || "Table"));
+      const svg = svgMarkup ? cleanSvg(svgMarkup) : null;
+      if (svg) { const f = el("div", "chart"); f.append(doc.importNode(svg, true)); b.append(f); }
+      if (pub.note) b.append(el("p", "note", "Assistant's note: " + pub.note));
+      if (pub.caveats && pub.caveats.length) { const ul = el("ul", "result-caveats"); pub.caveats.forEach((c) => ul.append(el("li", "", c))); b.append(ul); }
+      b.append(staticTable(pub));
+      const rp = provenance(pub.provenance);
+      if (rp) b.append(rp);
+    }
+    b.append(el("h2", "", "Check of the figures"));
+    const checks = grounding(entry);
+    if (checks.length) b.append(...checks); else b.append(el("p", "muted", "No figure of this answer was checked."));
+    const docs = cited(entry);
+    if (docs) b.append(docs);
+    const cav = caveats(entry);
+    if (cav) b.append(cav);
+    const prov = provenance(entry.provenance);
+    if (prov) b.append(el("h2", "", "Provenance"), prov);
+    b.append(el("h2", "", `Tool calls (${(entry.tool_calls || []).length})`));
+    const ol = el("ol");
+    (entry.tool_calls || []).forEach((c) => {
+      const li = el("li");
+      li.append(el("code", "", c.tool), document.createTextNode(" " + Object.entries(c.args || {}).map(([k, v]) => `${k}=${v}`).join(", ")));
+      ol.append(li);
+    });
+    b.append(ol);
+    return "<!doctype html>\n" + doc.documentElement.outerHTML;
+  }
+
+  async function downloadReport(entry, index) {
+    const view = views.get(entry);
+    const svg = view ? await view.toSVG().catch(() => null) : null;
+    const day = String(entry.at || new Date().toISOString()).slice(0, 10);
+    download(`ensa-answer-${day}-${index + 1}.html`, reportHtml(entry, svg), "text/html");
+  }
+
+  // Questions the reader may ask next, built by the server from the tool calls (ensa_agent/followups.py). A click
+  // puts the question in the box and sends it.
+  function followupBox(entry) {
+    const qs = entry.followups || [];
+    if (!qs.length) return null;
+    const box = el("div", "followups");
+    box.append(el("span", "followups-title", "Ask next"));
+    qs.forEach((q) => {
+      const b = el("button", "followup", q);
+      b.type = "button";
+      b.onclick = () => { if (!running) { $("question").value = q; $("ask").requestSubmit(); } };
+      box.append(b);
+    });
+    return box;
+  }
+
   function renderTurn(entry, index) {
     const turn = el("article", "turn");
     turn.append(el("div", "q", entry.question));
+    if (entry.place) turn.append(el("p", "place-tag", `Place selected: ${entry.place.name} (${entry.place.level})`));
     if (entry.example) turn.append(el("p", "example-tag", "Example · written by the server from the tables, no model"));
     const a = el("div", "a");
     if (entry.error) a.append(el("p", "error", entry.error));
@@ -262,7 +388,8 @@
         if (pub.chart) {
           const c = el("div", "chart");
           r.append(c);
-          requestAnimationFrame(() => window.ensaChart.draw(c, pub).catch(() => c.replaceWith(el("p", "error", "The chart could not be drawn; the table below has the figures."))));
+          requestAnimationFrame(() => window.ensaChart.draw(c, pub).then((view) => { if (view) views.set(entry, view); })
+            .catch(() => c.replaceWith(el("p", "error", "The chart could not be drawn; the table below has the figures."))));
         }
         // The note is the assistant's own words (its figures are checked when it publishes); the caveats below it
         // come from the tool that made the table.
@@ -284,6 +411,15 @@
       if (cav) a.append(cav);
       const prov = provenance(entry.provenance);
       if (prov) a.append(prov);
+      const next = followupBox(entry);
+      if (next) a.append(next);
+      const actions = el("div", "answer-actions");
+      const report = el("button", "small report", "Download the answer (HTML)");
+      report.type = "button";
+      report.title = "One HTML file with the question, the answer, the chart, the table, the check, the caveats, the provenance and the tool calls. Works offline.";
+      report.onclick = () => downloadReport(entry, index);
+      actions.append(report);
+      a.append(actions);
       a.append(sources(entry));
       a.append(feedbackBox(entry, index));
     }
@@ -355,9 +491,13 @@
     live.scrollIntoView({ block: "start" });
     const entry = { question, tool_calls: [] };
     let answered = false;
+    // The place picked with "@": the server checks its code against the places it knows.
+    const body = { question, chat_id: current.id };
+    if (chosenPlace) { body.context = { place: chosenPlace.code }; entry.place = chosenPlace; }
+    chosenPlace = null; paintChip(); closePlaces();
     try {
       // The server takes the history from its own copy of the chat.
-      const res = await fetch("/api/chat/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, chat_id: current.id }) });
+      const res = await fetch("/api/chat/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (res.status === 401) { boot(); throw new Error("Your session has ended: sign in again."); }
       if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.detail || `The server answered ${res.status}.`); }
       const reader = res.body.getReader(), dec = new TextDecoder();
@@ -388,6 +528,84 @@
     $("thread").append(renderTurn(entry, current.turns.length - 1));
     await loadChats();
     $("thread").lastElementChild.scrollIntoView({ block: "start" });
+  }
+
+  // ---- "@" in the question box: the places the tables know (/api/places), picked as a removable chip --------------
+  let placeList = null, placeMatches = [], placeActive = 0, chosenPlace = null;
+  const plain = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  // The "@text" just before the cursor, or null.
+  function atToken() {
+    const box = $("question"), upto = box.value.slice(0, box.selectionStart);
+    const m = upto.match(/(?:^|\s)@([^@\n]{0,40})$/);
+    return m ? { start: upto.length - m[1].length - 1, text: m[1] } : null;
+  }
+  async function knownPlaces() {
+    if (!placeList) placeList = await api("/api/places").then((j) => j.places || []).catch(() => null);
+    return placeList || [];
+  }
+  async function updatePlaces() {
+    const tok = atToken();
+    if (!tok) { closePlaces(); return; }
+    const all = await knownPlaces(), q = plain(tok.text);
+    const starts = all.filter((p) => plain(p.name).startsWith(q)), inside = all.filter((p) => !plain(p.name).startsWith(q) && plain(p.name).includes(q));
+    placeMatches = starts.concat(inside).slice(0, 8);
+    if (!placeMatches.length || !atToken()) { closePlaces(); return; }
+    placeActive = Math.min(placeActive, placeMatches.length - 1);
+    paintPlaces();
+  }
+  function paintPlaces() {
+    const ul = $("place-list");
+    ul.textContent = "";
+    placeMatches.forEach((p, i) => {
+      const li = el("li", i === placeActive ? "active" : "", p.name);
+      li.id = `place-${i}`;
+      li.setAttribute("role", "option"); li.setAttribute("aria-selected", String(i === placeActive));
+      li.append(el("span", "place-level", p.level));
+      li.onmousedown = (e) => { e.preventDefault(); pickPlace(p); };
+      ul.append(li);
+    });
+    ul.hidden = false;
+    $("question").setAttribute("aria-activedescendant", `place-${placeActive}`);
+  }
+  function closePlaces() {
+    placeMatches = []; placeActive = 0;
+    $("place-list").hidden = true;
+    $("question").removeAttribute("aria-activedescendant");
+  }
+  // The "@text" becomes the place's name; the place is kept as a chip until the question is sent or the chip removed.
+  function pickPlace(p) {
+    const box = $("question"), tok = atToken();
+    if (tok) {
+      const end = box.selectionStart;
+      box.value = box.value.slice(0, tok.start) + p.name + box.value.slice(end);
+      box.setSelectionRange(tok.start + p.name.length, tok.start + p.name.length);
+    }
+    chosenPlace = p;
+    paintChip(); closePlaces(); box.focus();
+  }
+  function paintChip() {
+    const bar = $("place-chip");
+    bar.textContent = "";
+    bar.hidden = !chosenPlace;
+    if (!chosenPlace) return;
+    const chip = el("span", "chip", `${chosenPlace.name} (${chosenPlace.level})`);
+    const x = el("button", "chip-remove", "\u00D7");
+    x.type = "button"; x.setAttribute("aria-label", `Remove the place ${chosenPlace.name}`);
+    x.onclick = () => { chosenPlace = null; paintChip(); $("question").focus(); };
+    chip.append(x);
+    bar.append(el("span", "muted", "Place: "), chip);
+  }
+  // Keys of the open list; true when the key was for it.
+  function placeKey(e) {
+    if ($("place-list").hidden || !placeMatches.length) return false;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      placeActive = (placeActive + (e.key === "ArrowDown" ? 1 : -1) + placeMatches.length) % placeMatches.length;
+      paintPlaces();
+    } else if (e.key === "Enter" || e.key === "Tab") pickPlace(placeMatches[placeActive]);
+    else if (e.key === "Escape") closePlaces();
+    else return false;
+    e.preventDefault();
+    return true;
   }
 
   function showUsage(u) {
@@ -481,6 +699,8 @@
   function start(status) {
     show("app");
     limits = status.limits || limits;
+    data = status.data || null;
+    placeList = null; chosenPlace = null; paintChip();
     // Name and email on two lines: a long address is cut at the end of its own line, not the name.
     $("who").replaceChildren(el("span", "who-name", status.user.name), el("span", "who-email", status.user.email));
     const banner = $("banner");
@@ -511,7 +731,12 @@
   document.querySelectorAll("[data-open]").forEach((b) => { b.onclick = () => open(b.dataset.open); });
   $("info-back").onclick = () => paintAll();
   $("ask").addEventListener("submit", (e) => { e.preventDefault(); const q = $("question").value.trim(); if (q) { $("question").value = ""; ask(q); } });
-  $("question").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("ask").requestSubmit(); } });
+  $("question").addEventListener("keydown", (e) => {
+    if (placeKey(e)) return;
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("ask").requestSubmit(); }
+  });
+  $("question").addEventListener("input", updatePlaces);
+  $("question").addEventListener("blur", closePlaces);
   $("new-chat").onclick = () => { if (!running) { current = null; paintAll(); $("question").focus(); } };
   $("lock").addEventListener("submit", async (e) => {
     e.preventDefault();

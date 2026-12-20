@@ -61,10 +61,11 @@ window.ensaChart = (function () {
       color: { field: c.series, type: "quantitative", title: null, scale: { scheme: "orangered" } }, tooltip: tip } };
   }
 
+  // Returns the Vega view, so the answer's report can take the chart as SVG (view.toSVG()); null when nothing is drawn.
   async function draw(container, pub) {
-    if (!pub.chart || !window.vegaEmbed) return false;
-    await window.vegaEmbed(container, spec(pub), { actions: false, renderer: "svg", ast: true, expr: window.vegaInterpreter && window.vegaInterpreter.expressionInterpreter });
-    return true;
+    if (!pub.chart || !window.vegaEmbed) return null;
+    const result = await window.vegaEmbed(container, spec(pub), { actions: false, renderer: "svg", ast: true, expr: window.vegaInterpreter && window.vegaInterpreter.expressionInterpreter });
+    return result.view;
   }
   return { draw, spec };
 })();

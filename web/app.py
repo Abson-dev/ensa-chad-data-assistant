@@ -34,7 +34,7 @@ sys.path.insert(0, str(AGENT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from accounts import AccountError, Accounts, default_state  # noqa: E402
 
-from ensa_agent import agreement, provenance, tools  # noqa: E402
+from ensa_agent import agreement, followups, places, provenance, tools  # noqa: E402
 
 STATIC = Path(__file__).with_name("static")
 # Accounts, chats, daily counts, feedback and the security log stay on this computer, never in the repository
@@ -63,6 +63,8 @@ ROUND_COLUMNS = ("round_id", "round", "season", "generation", "households", "wei
 class Chat(BaseModel):
     question: str
     chat_id: str | None = None
+    # What the reader picked in the question box: {"place": "<code>"} from /api/places. Checked by the server.
+    context: dict | None = None
 
 
 class Login(BaseModel):
@@ -247,6 +249,17 @@ def create_app(accounts: Accounts | None = None, agent_factory: Callable = defau
         turn["at"] = datetime.now(UTC).isoformat(timespec="seconds")
         return {"chat_id": accounts.add_turn(u, None, turn), "turn": turn}
 
+    # ---- Places for the "@" autocomplete ------------------------------------------------------------------------
+
+    @app.get("/api/places")
+    def place_list(request: Request):
+        """The places the tables know (regions), for the question box: names and codes only, never a value."""
+        user_of(request)
+        try:
+            return {"places": places.known()}
+        except (FileNotFoundError, agreement.AgreementError):
+            return {"places": []}
+
     # ---- Chats and feedback ----------------------------------------------------------------------------------
 
     @app.get("/api/chats")
@@ -297,6 +310,18 @@ def create_app(accounts: Accounts | None = None, agent_factory: Callable = defau
             raise HTTPException(400, f"Ask a question of 1 to {tools.LIMITS['max_question_chars']} characters.")
         if body.chat_id and accounts.chat(u, body.chat_id) is None:
             raise HTTPException(404, "No such chat.")
+        # A place picked in the question box: an unknown code is dropped, never echoed to the model. The model gets
+        # one line naming it before the question; the chat keeps the reader's own question.
+        place = None
+        if body.context:
+            try:
+                place = places.find(body.context.get("place"))
+            except (FileNotFoundError, agreement.AgreementError):
+                place = None
+        asked = question
+        if place:
+            place = {**place, "line": places.line(place, followups.language(question))}
+            asked = f"{place['line']}\n{question}"
         if not busy.acquire(blocking=False):
             raise HTTPException(429, "Another question is running. Try again in a moment.")
         if refusal := accounts.take_question(u):
@@ -306,14 +331,16 @@ def create_app(accounts: Accounts | None = None, agent_factory: Callable = defau
 
         def work():
             turn = {"question": question, "at": datetime.now(UTC).isoformat(timespec="seconds")}
+            if place:
+                turn["place"] = place
             try:
                 agent = agent_factory()
                 # The history comes from the server's copy of the chat, not from the browser.
                 agent.history = accounts.history(u, body.chat_id)
-                a = agent.ask(question, on_event=events.put)
+                a = agent.ask(asked, on_event=events.put)
                 turn.update(text=a.text, published=a.published, tool_calls=a.tool_calls, input_tokens=a.input_tokens,
                             output_tokens=a.output_tokens, refused=a.refused, grounding=a.grounding, caveats=a.caveats,
-                            provenance=a.provenance, documents=a.documents)
+                            provenance=a.provenance, documents=a.documents, followups=a.followups)
                 turn = json.loads(json.dumps(turn, ensure_ascii=False, default=str))
                 chat_id = accounts.add_turn(u, body.chat_id, turn)
                 events.put({"type": "answer", "chat_id": chat_id, **turn})
