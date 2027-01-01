@@ -1,10 +1,10 @@
 # Runtime dependencies, pinned. conda users: environment.yml installs the same.
-anthropic==2.17.0
+anthropic==2.25.0
 httpx==0.29.0          # the openai_compatible model provider (ensa_agent/llm.py)
 pandas==3.1.2
 numpy==2.4.6
 openpyxl==3.1.5
-fastapi==0.165.1
-uvicorn==0.55.0
-pypdf==7.3.0           # text of the reference documents (build_document_index.py)
-mcp==2.4.0             # the MCP server (mcp_server.py)
+fastapi==0.170.1
+uvicorn==0.58.0
+pypdf==7.4.2           # text of the reference documents (build_document_index.py)
+mcp==2.4.1             # the MCP server (mcp_server.py)
